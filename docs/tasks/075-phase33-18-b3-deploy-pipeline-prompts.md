@@ -295,3 +295,140 @@ docker compose -p esun -f docker-compose.prod.yml --env-file .env.prod run --rm 
 - **`deploy` job 停在「production waiting for review」**，證明 Environment 保護有效；依計畫以「No VM yet」為由 **Reject**。被拒絕的部署 GitHub 標成 failure、整個 run 顯示 failure，但 `deploy` 沒有執行任何步驟（沒有嘗試 SSH）。在有 VM 之前，之後每次推到 `advanced-v2` 都會出現一個等待核准的 `deploy`，照樣 Reject（或放著，30 天後自動失效）即可。
 
 仍未完成（075 完成條件）：B'（需要 VM：真實部署成功一次 + 刻意失敗自動回滾一次）與 C 獨立審查。
+
+### B' 本機實測（WSL，2026-10-22 至 23）
+
+> **這不是 B'，也沒有部署到 VM。** 以下只能稱為「WSL 本機實測」：沒有公網、沒有 Let's Encrypt、GitHub Actions 連不進來。075 的完成條件（真實 VM 上部署成功一次 + 刻意失敗自動回滾一次）**仍未達成**。
+
+**環境與邊界**
+
+- 主機是 Windows 11 上的 WSL2 Ubuntu 22.04.5（ext4、systemd），扮演 VM。
+- 在 WSL 內原生安裝 docker-ce 29.9.2，作為獨立 daemon，與 Docker Desktop 和既有的 `esun-tunnel` 容器完全分開，沒有碰到它們。
+- sshd 只監聽 `127.0.0.1:2222`。
+- 部署標的是 advanced-v2 上兩個已發布的 commit：`110afbc`（PR #13 的 merge）與 `53df1a3`。映像以 digest 從 GHCR 匿名拉取。
+- `deploy-vm.sh`、`esun-deploy-entry`、`vm-bootstrap.sh`、`ci.yml` **一行未改**，也沒有用 `-k` 或 `StrictHostKeyChecking=no`。
+- 所有 deploy／rollback 都經由真實的 ssh 和 `restrict,command=` 入口送出。入口會做 `env -i`，所以腳本的可調參數全部是預設值（例如首次部署逾時 300 秒、一般逾時 180 秒）。
+- `.env.prod` 與 `.backup-passphrase` 由 deploy 使用者在 WSL 內用 `openssl rand` 產生測試值，權限 600，沒有印出、沒有進 git。設定 `DOMAIN=esun.internal`。
+- 宿主 Windows 的 80 埠原本被 `httpd` 佔用，由 owner 自行停止後才開始部署步驟。
+
+**1. `vm-bootstrap.sh` 第一次在真實 Linux 上執行**
+
+| 次 | 結果 | 原因 |
+|---|---|---|
+| 1 | exit 100，停在 `apt-get update` | 這個 distro 原有的 Cloudflare apt 來源回 404，在 `set -e` 下中止。屬於本機環境問題；但也表示任何一個壞掉的 apt 來源都會讓 bootstrap 在第一步就停下（fail closed）。 |
+| 2 | exit 0，但**跳過了 Docker 安裝** | `command -v docker` 找到 Docker Desktop 留下的符號連結，但它其實連不上 daemon |
+| 3 | exit 0，仍跳過 | 移除符號連結後，WSL interop 把 Windows 的 `docker.exe` 放進了 PATH |
+| 4 | exit 0，從官方 apt repo 安裝 docker-ce 29.9.2 與 compose plugin 5.6.1 | 執行時把 `/mnt/*` 從 PATH 移除；腳本未改 |
+
+- 冪等性：重跑後 `authorized_keys` 仍是 2 行（operator key 1 行、受限 Actions key 1 行），已存在的 clone 被跳過。
+- sshd 被改成 `PasswordAuthentication no`、`PermitRootLogin no`，`systemctl reload ssh` 成功。`ufw` 啟用為 default deny incoming，只開 22/80/443；但 WSL 內的 ufw 不代表公網防火牆。
+- 第 2、3 次反映了一個真實弱點：`command -v docker` 只檢查「有沒有這個指令」，不檢查 daemon 是否可用。全新 VM 不會遇到這個問題，所以這次只記錄、不改腳本。
+- 小觀察：clone 的擁有者是 deploy，所以 root 手動執行 `git` 會遇到 `dubious ownership`。這只影響操作者手動檢查，不影響部署。
+
+**2. 受限金鑰（真實 sshd + `restrict,command="/usr/local/sbin/esun-deploy-entry"`）**
+
+| 請求 | 結果 |
+|---|---|
+| `deploy <40 hex> <sha256:64> <sha256:64>`、`rollback` | 放行。當時還沒有 `.env.prod`，所以由 `deploy-vm.sh` 回 `cannot read .env.prod`（rc=1），證明指令確實進到了腳本 |
+| 互動登入（`-T`，不帶指令） | `command rejected`，rc=2 |
+| 要求 pty（`-tt`） | `PTY allocation request failed`，rc=255 |
+| 多餘的字、`rollback now` | rejected |
+| `;`、`&&`、`$()` | rejected，`/tmp/pwned` 沒有被建立 |
+| 大寫的 sha、`DEPLOY`、`Rollback`、大寫的 digest hex | rejected |
+| `rollback\n…`、deploy 結尾帶換行、deploy 中間插入換行 | rejected |
+| `-L` 轉發後實際連線 | 拿不到任何 banner（轉發被拒） |
+| sftp | `Connection closed` |
+| 密碼登入、以 root 登入 | `Permission denied (publickey)` |
+
+**3. known_hosts 固定指紋（`StrictHostKeyChecking=yes`）**
+
+- 指紋正確時可以連線。用 `ssh-keygen -H` 雜湊過的 known_hosts 也一樣可以連。
+- 指紋錯誤：`REMOTE HOST IDENTIFICATION HAS CHANGED`，rc=255。
+- known_hosts 是空的：`Host key verification failed`，rc=255。
+- 金鑰正確但主機名寫法不同（`[localhost]:2222` 與實際的 `[127.0.0.1]:2222`）：同樣被拒。這和 075 提醒的「`DEPLOY_KNOWN_HOSTS` 的主機名要與 `DEPLOY_HOST` 一致」相符。
+
+**4. 以 digest 實際部署**
+
+- **首次部署 `110afbc`：exit 12。**
+  - 拉 GHCR 映像約 40 秒。`up -d` 從 23:37 跑到 23:47（主要花在 `ollama:latest` 與 `mysql:8.0` 的拉取）。300 秒的逾時是在 `up -d` 結束後才開始算，所以拉映像慢不會吃掉 gate 的時間。
+  - backend 已經 healthy，但 gate 的 curl 回 `curl: (60) unable to get local issuer certificate`，因為 Caddy 內部 CA 不受信任。300 秒後輸出 `health gate failed (backend=healthy, …=000)` 和「first deploy: … left as is」。
+  - 這證明 gate 會**嚴格驗證憑證**。
+- **本機可信憑證的處理方式**：`esun.internal` 屬於 Caddy 不會向 ACME 申請的名稱，所以 Caddy 用內部 CA 簽發（leaf 的簽發者是 `Caddy Local Authority - ECC Intermediate`，SAN 為 `esun.internal`）。我把它的 root 從 `caddy-data` volume 複製出來，裝進 WSL 系統信任區（`update-ca-certificates`）。腳本沒有放寬，gate 用的 curl 參數也沒變，之後就回 200。
+- **重跑 `110afbc`：exit 0。** 狀態檔還是空的，所以仍算首次部署；但 `esun_mysql-data` volume 已經存在且 mysql 在跑，所以這次走了備份路徑：`backup: …155314Z.sql.gz.enc (4048 bytes)`，然後 `health gate passed`。
+  - 狀態檔權限 600、擁有者 deploy；checkout 停在 `110afbc`。
+- **在 `up` 之前就拒絕的路徑**（容器沒變、checkout 已還原、狀態沒變，都是 rc=1）：
+  - 編造的 SHA：`not in the repository`
+  - 真實存在但不在 advanced-v2 的 commit（`main` 的 tip `28099ed`）：`not on advanced-v2`
+  - 格式正確但不存在的 backend digest：`not found` → `could not pull the backend/frontend images`
+  - 把 `110afbc` 的映像配給 `53df1a3`：`backend image revision label does not match`
+- **部署 `53df1a3`：exit 0。** 先備份、再 recreate backend 與 caddy，13 秒內 gate 通過。狀態檔變成 CURRENT=`53df1a3`、PREVIOUS=`110afbc`；兩個容器的 revision label 都是 `53df1a3`。
+
+**5. 刻意失敗部署、自動回滾、手動 rollback**
+
+- **故障注入方式**：在 `110afbc` 運行時部署 `53df1a3`，但部署前先把 Caddy 內部 CA 從信任區移除。pull、label 檢查、備份都不受影響，但新版的 gate 必然失敗。這模擬的正是真實 VM 上「憑證拿不到」的情況。看到 `rolling back` 之後，監看程式把 CA 放回去。腳本沒有任何修改。
+- **結果：exit 10。** 新版 gate 等滿 180 秒後失敗；回滾執行 `up -d --no-deps` 把 backend 與 caddy 換回 `110afbc` 的 digest，6 秒內 `health gate passed`，訊息是「rolled back … the failed deploy is not recorded as good」。
+  - 狀態檔仍是 CURRENT=`110afbc`；checkout 回到 `110afbc`；兩個容器的 label 都是 `110afbc`。
+  - `migrate` 的結束時間停在部署當下，回滾時**沒有重跑**。
+- **可用性**（每 2 秒探測一次 gate 路徑，探測時明確指定 CA，量的是服務本身）：
+  - 部署切換時約 6 到 8 秒拿到 000 或 502（23:54:52–23:55:00）。
+  - 回滾切換時約 4 到 6 秒拿到 502（23:58:00–23:58:04）。
+  - 其餘 100 次都是 200。另有 1 次 502 出現在任何變更之前（23:54:46），原因不明。
+- **重要觀察：gate 失敗不等於服務壞掉。** 失敗的新版在 23:55–23:58 其實一直回 200，gate 失敗只是因為主機的信任設定。回滾換掉的是一個能用的版本。這是刻意的保守設計，但 C 審查與 VM 實測時應該知道：憑證問題也會觸發回滾。
+- **備份可以還原**（用的是失敗部署前那份 `…155451Z`）：
+  - sha256 sidecar 檢查 OK。
+  - `mysql-backup.sh restore … esun_restore_check --force` 成功；18 張表的名稱完全一致，3 個 routine，`flyway_schema_history` 1/1。比對完已刪除暫存資料庫。
+  - `drill` 輸出 `DRILL_OK tables=18 routines=3 rows_and_data_hash_match=yes restore_seconds=5`。
+  - 限制：資料庫幾乎是空的（`product` 0 筆），所以資料層級的比對很弱。
+- **拒絕降級**：`53df1a3` 是現行版本時，部署 `110afbc` 會得到 `not a descendant … (no downgrades)`，rc=1。
+- **手動 rollback 只能退一步**：
+  - 第一次：`rollback ok: 110afbc`，8 秒完成；狀態檔的 PREVIOUS 被清空。
+  - 第二次：`no previous version recorded; nothing to roll back to`，rc=1，運行中的版本不變。
+
+**6. 並行（真實 `flock`，非 stub）**
+
+首次部署進行中時，`fuser` 顯示 `/var/lib/esun-deploy/lock` 由 deploy 的 bash 持有。這時再經由 ssh 送出一次 deploy 和一次 rollback，兩者都得到 `another deploy or rollback is already running`（rc=1），進行中的部署不受影響。
+
+**7. 容器內的 prod profile（沒有倒出環境變數）**
+
+- backend 啟動日誌：`The following 1 profile is active: "prod"`。
+- 容器設定裡有 `SPRING_PROFILES_ACTIVE` 這個鍵，只數了鍵、沒有印出值。
+- 對外發佈的埠只有 caddy 的 80/443（443/udp 與 2019 只是 expose，沒有 publish）。
+- 附帶發現：經由 Caddy 存取 `/v3/api-docs` 和 `/swagger-ui/index.html` 會回 200，但內容是 SPA 的 `index.html`，因為 Caddy 只把 `/api/*` 轉給 backend。`/api/v3/api-docs` 回 401。結論是 API 文件沒有從外部暴露；但 B' smoke 項目「API 文件回 404」在本機沒有直接驗到，要在 VM 上用預期的路徑確認。
+
+**其他觀察（給 C 審查）**
+
+- 備份檔權限是 664，放在 700 的 `backups/` 目錄裡。實際上由目錄保護，但檔案本身不是 600。
+- 每個 compose 指令都會警告 `version` 屬性已過時；首次 pull 的進度訊息有數千行。這些會出現在公開的 Actions log 裡，是雜訊。
+- 對全部日誌掃描 `KEY=value` 形式的 secret：0 筆。
+
+**清理（已完成，逐項驗證過）**
+
+- `compose down -v`：0 個容器、0 個 volume。
+- 移除 Caddy CA，`update-ca-certificates --fresh` 後 bundle 裡沒有 Caddy 的憑證。
+- 停用 sshd 並刪除 drop-in。
+- `ufw --force reset` 後為 inactive（假設測試前是 WSL 的預設狀態 inactive）。
+- 刪除 deploy 使用者、家目錄與 deploy 群組。第一次 `deluser` 失敗，原因不明；結束 session 後重試成功。
+- 刪除 `/opt/esun-shopping`、`/var/lib/esun-deploy`、`/usr/local/sbin/esun-deploy-entry`，移除 root 的 `safe.directory` 設定。
+- 依 apt history 只 purge 這次安裝的 13 個套件（docker-ce 系列、openssh-server 系列、pigz、dbus-user-session、libwrap0、ncurses-term），並刪除 `/var/lib/docker`、docker 的 apt 來源與金鑰。
+- 還原 Cloudflare 的 apt 來源與 `/usr/bin/docker` 符號連結；docker 群組恢復原本的成員。
+- 刪除測試金鑰與工作目錄。WSL 內 22、2222、80、443 都沒有監聽。
+- 期間 `unattended-upgrade` 自動跑過，那是系統更新，不屬於這次的變更，沒有還原。
+- 原始日誌（已確認不含 secret）留在本機 session 暫存區，沒有進 repo。
+
+**本機無法驗證**
+
+- Let's Encrypt：真實憑證的申請時間相對於 `FIRST_DEPLOY_HEALTH_TIMEOUT=300`，以及失敗時的速率限制。
+- GitHub Actions 實際連線：Environment 核准 → 用 `DEPLOY_SSH_KEY`／`DEPLOY_KNOWN_HOSTS` 登入 → 走入口腳本。這次是由 WSL 內的 ssh client 模擬。
+- 公網防火牆：對外網卡上的 ufw；Docker 發佈的埠會繞過 ufw。
+- DuckDNS 與真實 DNS。
+- VM 資源與重開機後的自動恢復（`restart: unless-stopped`、systemd 啟動 docker）。
+- 異地備份。
+- 帶外核對 host key（供應商主控台）。
+
+**仍須真實 VM 才能完成**（075 完成條件與 B' 清單）
+
+1. 在全新 VM 上跑 `vm-bootstrap.sh`，確認 Docker 走安裝路徑、ufw 只開 22/80/443。
+2. workflow_dispatch → Environment 核准 → 部署成功，且 gate 拿到真實的 Let's Encrypt 憑證。
+3. 在 VM 上做一次刻意失敗部署並自動回滾。
+4. 非破壞性 smoke：HTTPS 憑證有效、API 文件以預期路徑回 404、sandbox 付款被拒、過期 token 回 401 且帶 CORS 標頭、登入 → 下單。
+5. C 獨立審查。
