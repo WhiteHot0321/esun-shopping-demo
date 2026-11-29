@@ -29,6 +29,27 @@
 
 ---
 
+## 快速體驗（Docker，約 3 分鐘）
+
+只需要 Docker，不用 `.env`、不用安裝 Java / Node / MySQL：
+
+```bash
+docker compose -f docker-compose.demo.yml up --build
+```
+
+| 項目 | 網址 |
+|---|---|
+| 商城前端 | http://localhost:8080 |
+| Swagger UI | http://localhost:8081/swagger-ui.html |
+
+首次啟動會自動建立資料庫並匯入範例商品。要清空資料重來：`docker compose -f docker-compose.demo.yml down -v`。
+
+> ⚠️ 這是**本機展示用**：後端以預設（非 prod）profile 執行，使用開發用的 JWT / 付款密鑰與拋棄式資料庫密碼，兩個埠都只綁定 `127.0.0.1`。
+> 為了保持輕量，展示堆疊不含 Redis 與 Ollama（庫存改走資料庫扣減、AI 客服顯示不可用）。
+> 對外部署請改用 `docker-compose.prod.yml` 與自己的 `.env.prod`（見下方「正式環境」）。可改埠：`DEMO_PORT`、`DEMO_API_PORT`。
+
+---
+
 ## 專案結構
 
 ```

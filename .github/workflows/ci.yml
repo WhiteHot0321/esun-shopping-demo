@@ -140,6 +140,8 @@ jobs:
           docker compose -f docker-compose.prod.yml --env-file ci.env config -q
           docker compose -f docker-compose.prod.yml -f docker-compose.tunnel.yml --env-file ci.env config -q
           docker compose -f docker-compose.prod.yml -f docker-compose.tunnel.yml -f docker-compose.monitoring.yml --env-file ci.env config -q
+          # The demo stack must work with no env file at all (that is its point).
+          docker compose -f docker-compose.demo.yml config -q
       - name: Validate the Caddyfile
         run: >
           docker run --rm -v "$PWD/frontend/Caddyfile:/etc/caddy/Caddyfile:ro" caddy:2-alpine
