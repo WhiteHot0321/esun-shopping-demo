@@ -11,6 +11,9 @@ services:
       - "${DB_PORT:-3306}:3306"
     volumes:
       - ./backend/DB:/docker-entrypoint-initdb.d
+      # Named so the dev database survives container recreation (an anonymous volume is orphaned whenever Compose
+      # recreates the container with a changed config). Deliberately not `mysql-data`: that name is taken by an older stack.
+      - dev-mysql-data:/var/lib/mysql
   redis:
     image: redis:7
     container_name: esun-redis
@@ -32,4 +35,5 @@ services:
       - ollama-data:/root/.ollama
 
 volumes:
+  dev-mysql-data:
   ollama-data:
