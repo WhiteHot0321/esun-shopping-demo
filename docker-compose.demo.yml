@@ -1,0 +1,75 @@
+# One-command demo stack: MySQL (seeded) + backend + frontend. No .env file needed.
+#
+#   docker compose -f docker-compose.demo.yml up --build
+#   -> App:     http://localhost:8080
+#   -> Swagger: http://localhost:8081/swagger-ui.html
+#   -> Reset:   docker compose -f docker-compose.demo.yml down -v
+#
+# LOCAL DEMO ONLY. It runs the backend in the default (non-prod) profile, which uses development fallback secrets
+# (JWT, payment callback) and a throwaway DB password, and both ports are bound to 127.0.0.1 for that reason.
+# For anything reachable from a network use docker-compose.prod.yml with a real, git-ignored .env.prod.
+# Redis stock cache and Ollama (AI support) are intentionally left out: the backend falls back to DB-only stock
+# deduction and the support feature answers "unavailable". Add them from docker-compose.yml if you need them.
+
+# Own project name: without it Compose uses the folder name, which docker-compose.yml (dev) shares, so a `mysql` service
+# here would "recreate" the dev stack's container instead of starting a separate demo one.
+name: esun-shopping-demo
+
+services:
+  mysql:
+    image: mysql:8.0
+    command: --character-set-server=utf8mb4 --collation-server=utf8mb4_unicode_ci --character-set-client-handshake=FALSE
+    environment:
+      MYSQL_ROOT_PASSWORD: ${DB_PASSWORD:-123456}
+      MYSQL_DATABASE: ${DB_NAME:-esun_shop}
+    volumes:
+      # Legacy init chain (schema, sample products, stored procedures, ...) runs once on an empty volume.
+      - ./backend/DB:/docker-entrypoint-initdb.d:ro
+      - demo-mysql-data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD-SHELL", "MYSQL_PWD=$$MYSQL_ROOT_PASSWORD mysqladmin ping -h 127.0.0.1 --silent"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 20s
+
+  backend:
+    build:
+      context: ./backend
+    environment:
+      DB_HOST: mysql
+      DB_NAME: ${DB_NAME:-esun_shop}
+      DB_USERNAME: root
+      DB_PASSWORD: ${DB_PASSWORD:-123456}
+      CORS_ALLOWED_ORIGINS: http://localhost:${DEMO_PORT:-8080}
+      LLM_INDEXING_ENABLED: "false"
+    ports:
+      - "127.0.0.1:${DEMO_API_PORT:-8081}:8080"
+    volumes:
+      - demo-product-images:/app/uploads
+    depends_on:
+      mysql:
+        condition: service_healthy
+    healthcheck:
+      # Outside the prod profile /actuator is behind JWT (401), so probe a public endpoint that also touches the database.
+      test: ["CMD", "curl", "-f", "http://localhost:8080/api/products/available"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 40s
+
+  frontend:
+    build:
+      context: ./frontend
+    environment:
+      # ":80" makes Caddy serve plain HTTP (no certificate); it proxies /api and /uploads to the backend.
+      DOMAIN: ":80"
+    ports:
+      - "127.0.0.1:${DEMO_PORT:-8080}:80"
+    depends_on:
+      backend:
+        condition: service_healthy
+
+volumes:
+  demo-mysql-data:
+  demo-product-images:
