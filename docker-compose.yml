@@ -5,7 +5,7 @@ services:
     container_name: esun-mysql
     command: --character-set-server=utf8mb4 --collation-server=utf8mb4_unicode_ci --character-set-client-handshake=FALSE
     environment:
-      MYSQL_ROOT_PASSWORD: ${DB_PASSWORD:-123456}
+      MYSQL_ROOT_PASSWORD: ${DB_PASSWORD:?set DB_PASSWORD in .env (copy .env.example to .env)}
       MYSQL_DATABASE: ${DB_NAME:-esun_shop}
     ports:
       - "${DB_PORT:-3306}:3306"

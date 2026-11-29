@@ -44,7 +44,7 @@ docker compose -f docker-compose.demo.yml up --build
 
 首次啟動會自動建立資料庫並匯入範例商品。要清空資料重來：`docker compose -f docker-compose.demo.yml down -v`。
 
-> ⚠️ 這是**本機展示用**：後端以預設（非 prod）profile 執行，使用開發用的 JWT / 付款密鑰與拋棄式資料庫密碼，兩個埠都只綁定 `127.0.0.1`。
+> ⚠️ 這是**本機展示用**：後端以預設（非 prod）profile 執行，JWT 金鑰與資料庫密碼是 `docker-compose.demo.yml` 內公開的拋棄式值（程式本身沒有任何內建密碼），因此兩個埠都只綁定 `127.0.0.1`。
 > 為了保持輕量，展示堆疊不含 Redis 與 Ollama（庫存改走資料庫扣減、AI 客服顯示不可用）。
 > 對外部署請改用 `docker-compose.prod.yml` 與自己的 `.env.prod`（見下方「正式環境」）。可改埠：`DEMO_PORT`、`DEMO_API_PORT`。
 
@@ -216,13 +216,13 @@ CREATE DATABASE esun_shop;
 既有資料庫請另外執行一次可追加的 migration `backend/DB/04_add_order_request.sql`，不要重新執行會刪除資料表的 `01_schema.sql`。以下命令適用於 Bash／Git Bash（PowerShell 不支援此處的 `<` shell 輸入重導向）。使用目前 Docker Compose 的 `mysql` service 時，可在專案根目錄執行：
 
 ```bash
-docker compose exec -T mysql mysql -uroot -p"${DB_PASSWORD:-123456}" esun_shop < backend/DB/04_add_order_request.sql
+docker compose exec -T mysql mysql -uroot -p"$DB_PASSWORD" esun_shop < backend/DB/04_add_order_request.sql
 ```
 
 也可直接連線到 MySQL 執行：
 
 ```bash
-mysql -h localhost -P "${DB_PORT:-3306}" -uroot -p"${DB_PASSWORD:-123456}" esun_shop < backend/DB/04_add_order_request.sql
+mysql -h localhost -P "${DB_PORT:-3306}" -uroot -p"$DB_PASSWORD" esun_shop < backend/DB/04_add_order_request.sql
 ```
 
 ---
@@ -241,11 +241,12 @@ cp .env.example .env
 
 ```
 DB_NAME=esun_shop
-DB_PASSWORD=123456
+DB_PASSWORD=（自行填入，不可留空）
 DB_PORT=3306
 DB_HOST=localhost
 DB_USERNAME=root
 SERVER_PORT=8080
+JWT_SECRET=（至少 32 bytes，自行產生，例如 openssl rand -base64 48）
 ```
 
 `.env` 已列入 `.gitignore`，不會被提交，可自行填入本機密碼。
@@ -256,7 +257,7 @@ SERVER_PORT=8080
 docker compose up -d
 ```
 
-> ⚠️ **Spring Boot 不會自動讀取 `.env`。** 若後端不透過 Docker、直接用 `mvn` 或 IDE 啟動，必須先把 `.env` 匯出成環境變數（做法見下方「3. 啟動後端」），否則會套用 `application.yml` 中的預設值（`localhost:3306`、`root`、`123456`）。
+> ⚠️ **Spring Boot 不會自動讀取 `.env`。** 若後端不透過 Docker、直接用 `mvn` 或 IDE 啟動，必須先把 `.env` 匯出成環境變數（做法見下方「3. 啟動後端」），否則後端會因為缺少 `DB_PASSWORD`、`JWT_SECRET` 而無法啟動（這兩項刻意沒有預設值，避免倉庫裡出現公開的密碼／簽章金鑰）；`DB_HOST`、`DB_PORT` 等非機密設定仍有預設值（`localhost:3306`、`root`）。
 >
 > 若你的 `.env` 改過 `DB_PORT`（例如本機 3306 已被原生 MySQL 佔用，改用 3310），漏了這一步後端就會連到錯誤的資料庫，前端會顯示「商品載入失敗」、「資料庫操作失敗」，請見 [常見問題](#常見問題)。
 

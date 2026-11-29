@@ -5,9 +5,10 @@
 #   -> Swagger: http://localhost:8081/swagger-ui.html
 #   -> Reset:   docker compose -f docker-compose.demo.yml down -v
 #
-# LOCAL DEMO ONLY. It runs the backend in the default (non-prod) profile, which uses development fallback secrets
-# (JWT, payment callback) and a throwaway DB password, and both ports are bound to 127.0.0.1 for that reason.
-# For anything reachable from a network use docker-compose.prod.yml with a real, git-ignored .env.prod.
+# LOCAL DEMO ONLY. The application has no built-in secret defaults, so this file supplies throwaway, publicly known
+# values for the JWT key and the DB password (below). They protect nothing, and both ports are bound to 127.0.0.1 for
+# that reason. For anything reachable from a network use docker-compose.prod.yml with a real, git-ignored .env.prod.
+# The demo deliberately ignores your .env (it uses its own values, not DB_PASSWORD), so it never touches the dev stack.
 # Redis stock cache and Ollama (AI support) are intentionally left out: the backend falls back to DB-only stock
 # deduction and the support feature answers "unavailable". Add them from docker-compose.yml if you need them.
 
@@ -15,13 +16,15 @@
 # here would "recreate" the dev stack's container instead of starting a separate demo one.
 name: esun-shopping-demo
 
+x-demo-db-password: &demo_db_password demo-only-not-a-secret
+
 services:
   mysql:
     image: mysql:8.0
     command: --character-set-server=utf8mb4 --collation-server=utf8mb4_unicode_ci --character-set-client-handshake=FALSE
     environment:
-      MYSQL_ROOT_PASSWORD: ${DB_PASSWORD:-123456}
-      MYSQL_DATABASE: ${DB_NAME:-esun_shop}
+      MYSQL_ROOT_PASSWORD: *demo_db_password
+      MYSQL_DATABASE: esun_shop
     volumes:
       # Legacy init chain (schema, sample products, stored procedures, ...) runs once on an empty volume.
       - ./backend/DB:/docker-entrypoint-initdb.d:ro
@@ -38,9 +41,10 @@ services:
       context: ./backend
     environment:
       DB_HOST: mysql
-      DB_NAME: ${DB_NAME:-esun_shop}
+      DB_NAME: esun_shop
       DB_USERNAME: root
-      DB_PASSWORD: ${DB_PASSWORD:-123456}
+      DB_PASSWORD: *demo_db_password
+      JWT_SECRET: demo-only-jwt-secret-not-for-real-use-0123456789
       CORS_ALLOWED_ORIGINS: http://localhost:${DEMO_PORT:-8080}
       LLM_INDEXING_ENABLED: "false"
     ports:
