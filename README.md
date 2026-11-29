@@ -184,6 +184,7 @@ POST /api/orders（需登入）
 ```
 
 - 訂單所屬會員由 JWT 決定；請求中的 `memberId` 為了相容仍可傳，但會被忽略。`payStatus` 同樣被忽略：訂單一律從 `PENDING` 開始，只能經驗證簽章的付款回呼改變。
+- 下單前會員必須先有收件地址（`POST /api/member/addresses`，欄位 `label`、`receiverName`、`phone`、`postalCode`、`address`、`isDefault`），否則回 400「請先新增或選擇收件地址」；`shippingAddressId` 未帶時使用預設地址。
 - `couponCode` 可省略；折扣金額由伺服器計算，客戶端只提供代碼。
 - `requestId` 必須是小寫 canonical UUID。前端同一次結帳的網路或 HTTP 失敗重試時，請保留完全相同的 request payload 與 `requestId`；若訂單已建立，重試會以 HTTP 200 回傳原本的 `orderId`，不會再次扣庫存。若結帳結果未確認，修改購物車內容前應先使用原本的 payload 與 `requestId` 重試並確認結果；同一個 `requestId` 不能被其他會員使用。
 
