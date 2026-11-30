@@ -2,30 +2,40 @@
 
 [![CI](https://github.com/WhiteHot0321/esun-shopping-demo/actions/workflows/ci.yml/badge.svg?branch=advanced-v2)](https://github.com/WhiteHot0321/esun-shopping-demo/actions/workflows/ci.yml)
 
-本專案起初依照玉山銀行 2026 年 Java 後端實作題需求設計，提供簡易電商購物中心系統。現已演進至 **Phase 3 深度工程基礎版本**，專注於事務一致性、並行控制、Redis 降級、測試自動化、與生產部署：
+Spring Boot + Vue + MySQL 的購物車／電商示範專案。起初依玉山銀行 2026 年 Java 後端實作題設計，之後延伸成一個專注於**交易一致性、並行控制、可觀測性與可部署性**的工程練習專案。
 
-**Phase 3 核心交付**（2026-09 現況）：
-- ✅ 多商品訂單、庫存管理、Stored Procedure、Transaction 一致性（原題需求）
-- ✅ JWT 認證（BUYER / SELLER / ADMIN）、個人資料、地址簿、密碼重設
-- ✅ 購物車持久化 + 冪等防重送 + 死鎖自動重試（固定加鎖順序）
-- ✅ 優惠券系統（PERCENT / FIXED、額度控制、per-member 限制）
-- ✅ 支付系統（ECPay 整合、防重複、REFUND_REQUIRED 處理）
-- ✅ 商品評論（驗證購買、DB 層防重、賣家審核）
-- ✅ 推薦系統（讀取快照隔離、冷啟動、privacy floor）
-- ✅ 操作稽核日誌 + 訂單狀態流程 + 賣家商品管理
-- ✅ Redis 庫存預扣 + 故障自動降級為 DB only
-- ✅ k6 負載測試（正常/死鎖壓力/缺貨/優惠券）+ 并发正確性驗證
-- ✅ 商品 AI 客服（Ollama RAG + 可切換 Claude API）
-- ✅ Swagger/OpenAPI 文件 + GitHub Actions CI/CD + GHCR 映像發布
-- ✅ 生產環境配置檢查（非預設 JWT 密鑰、secure CORS、管理埠隔離）
+**主要特色**
+- 多商品訂單、庫存扣減、Stored Procedure、Transaction 一致性（原題需求）
+- JWT 認證（BUYER / SELLER / ADMIN）、購物車、地址簿、優惠券、商品評論、推薦
+- 訂單冪等（`requestId`）+ 固定加鎖順序 + 死鎖自動重試；Redis 庫存預扣，故障時降級為只用資料庫
+- 金流：ECPay 整合、簽章驗證、重複回呼防護
+- 稽核日誌、訂單狀態流程、賣家／管理員後台
+- 商品 AI 客服（本機 Ollama RAG）
+- 可觀測性：Correlation ID、JSON 日誌、Prometheus / Grafana / 告警規則
+- 工程化：Testcontainers 整合測試、GitHub Actions CI、映像漏洞掃描與 SBOM、Flyway migration
 
-**Phase 3.3 進行中**（基礎工程升級）：
-- ✅ #18 B1：生產環境硬化 （management port + CORS 驗證 + 設定檢查）
-- 🔄 #18 B2：Flyway 遷移檢查表 + 容器拓撲（Compose / Caddy / 非 root 容器：non-root user、cap_drop、read-only）
-- 📋 #19：可觀測性 & 告警（Prometheus + Grafana + 相關日誌 + 故障指標）
-- 📋 #20：SQL 性能基準 + 索引有效性 + 容量模型
-- 📋 #21：生產安全硬化 （防火牆 / SSH / secrets 輪轉 / 映像掃描 / SBOM）
-- 📋 #22：上線驗收 & 組合檔案
+> **目前狀態與限制**：核心功能與測試已完成。部署管線（`scripts/deploy-vm.sh` + CI `deploy` job）已寫好並以 stub 測試，**但還沒有在真實主機上跑過**；ECPay 的真實 stage 付款與回呼尚未驗證。最新的驗證紀錄見 [docs/project-state.md](docs/project-state.md)。
+
+---
+
+## 快速體驗（Docker，約 3 分鐘）
+
+只需要 Docker，不用 `.env`、不用安裝 Java / Node / MySQL：
+
+```bash
+docker compose -f docker-compose.demo.yml up --build
+```
+
+| 項目 | 網址 |
+|---|---|
+| 商城前端 | http://localhost:8080 |
+| Swagger UI | http://localhost:8081/swagger-ui.html |
+
+首次啟動會自動建立資料庫並匯入範例商品。要清空資料重來：`docker compose -f docker-compose.demo.yml down -v`。
+
+> ⚠️ 這是**本機展示用**：後端以預設（非 prod）profile 執行，JWT 金鑰與資料庫密碼是 `docker-compose.demo.yml` 內公開的拋棄式值（程式本身沒有任何內建密碼），因此兩個埠都只綁定 `127.0.0.1`。
+> 為了保持輕量，展示堆疊不含 Redis 與 Ollama（庫存改走資料庫扣減、AI 客服顯示不可用）。
+> 對外部署請改用 `docker-compose.prod.yml` 與自己的 `.env.prod`（見下方「正式環境」）。可改埠：`DEMO_PORT`、`DEMO_API_PORT`。
 
 ---
 
@@ -33,74 +43,49 @@
 
 ```
 esun-shopping/
-├─ backend/
+├─ backend/                      Spring Boot 後端（Controller / Service / Repository 三層）
 │  ├─ src/main/java/com/esun/shop/
-│  ├─ src/main/resources/application.yml
-│  ├─ DB/
-│  │  ├─ 01_schema.sql
-│  │  ├─ 02_data.sql
-│  │  └─ 03_stored_procedures.sql
-│  └─ pom.xml
-├─ frontend/
-│  ├─ src/
-│  ├─ package.json
-│  └─ vite.config.js
-└─ README.md
+│  │  ├─ controller/  service/  repository/  model/  dto/
+│  │  ├─ security/               JWT 驗證 filter
+│  │  ├─ monitoring/             Correlation ID、health 與 metrics
+│  │  └─ llm/                    AI 客服（Ollama / Claude 介面）
+│  ├─ src/main/resources/db/migration/   Flyway migration（正式環境用）
+│  ├─ DB/                        開發用 SQL（schema、範例資料、Stored Procedure、後續 migration）
+│  └─ Dockerfile
+├─ frontend/                     Vue 3 + Vite SPA；Dockerfile 以 Caddy 提供靜態檔並反向代理 /api
+├─ docker-compose.yml            開發：MySQL + Redis + Ollama
+├─ docker-compose.demo.yml       展示：MySQL + 後端 + 前端（一鍵）
+├─ docker-compose.prod.yml       正式：Caddy + 後端 + MySQL + Redis + Ollama（另有 monitoring / alerting / tunnel overlay）
+├─ monitoring/                   Prometheus、Alertmanager、Grafana 設定
+├─ scripts/                      部署、備份、初始化腳本與其測試
+├─ bench/                        k6 負載測試與 SQL 效能量測
+└─ docs/                         架構圖、runbook、安全文件、各階段任務紀錄（docs/tasks）
 ```
 
 ---
 
 ## 技術棧
 
-Frontend  
-- Vue 3  
-- Vite  
-
-Backend  
-- Spring Boot 3  
-- Spring JDBC  
-- Bean Validation  
-
-Database  
-- MySQL 8  
-- Stored Procedure  
-
-Build Tool  
-- Maven  
-- npm  
+| 層 | 技術 |
+|---|---|
+| Frontend | Vue 3、Vite、Axios、Vitest |
+| Backend | Java 17、Spring Boot 3.5、Spring JDBC、Bean Validation、自訂 JWT filter（jjwt）+ spring-security-crypto（BCrypt） |
+| Database | MySQL 8（Stored Procedure、Flyway） |
+| Cache / AI | Redis（庫存預扣，可選）、Ollama（AI 客服，可選） |
+| 測試 | JUnit 5、Mockito、Testcontainers（真實 MySQL / Redis）、JaCoCo、k6 |
+| 營運 | Docker Compose、Caddy、GitHub Actions、Trivy、Prometheus、Grafana |
 
 ---
 
 ## 系統功能
 
-### 商品功能
-- 新增商品
-- 查詢庫存大於 0 商品
-- 庫存管理
-
-### 訂單功能
-- 多商品訂單
-- 自動計算小計與總價
-- 建立訂單（編號格式 `Ms` + 毫秒級時間戳 + 6 碼隨機英數，例如 `Ms20260829101514222FWFTQW`）
-- 扣減庫存
-- Transaction 保證一致性
-
-### 會員與認證
-- JWT 認證（BCrypt 密碼雜湊）
-- 忘記密碼與密碼重設
-- BUYER / SELLER / ADMIN 三角色權限控制
-- 收件地址簿與個人資料編輯
-
-### 購物車與結帳
-- 購物車持久化（MySQL 後端存儲）
-- 訂單冪等性（requestId 防重送）
-- 死鎖重試（固定加鎖順序）
-- Redis 庫存預扣（故障時自動降級為 DB only）
-
-### 商品評論
-- 買家評論與評分
-- 資料庫層保證一人一評
-- 賣家與管理者審核功能
+- **商品**：新增／編輯／下架、圖片上傳、庫存管理、批次匯入、評分與評論（驗證購買、一人一評、賣家審核）、推薦
+- **訂單**：多商品訂單、自動計算小計與總價、優惠券、訂單狀態流程（含取消並回補庫存）、買家／賣家／管理員三種視角；編號格式 `Ms` + 毫秒級時間戳 + 6 碼隨機英數（例如 `Ms20260829101514222FWFTQW`）
+- **會員**：註冊登入（BCrypt）、忘記／重設密碼、個人資料、收件地址簿、角色管理與停用帳號（管理員）
+- **購物車與結帳**：購物車持久化、`requestId` 冪等防重送、固定加鎖順序與死鎖重試
+- **付款**：provider 可切換（`none` / `sandbox` / `ecpay`）、簽章驗證的回呼、重複回呼處理
+- **後台**：稽核日誌、優惠券管理、會員管理
+- **AI 客服**：以商品與 FAQ 做 RAG 問答（見下方）
 
 ---
 
@@ -109,10 +94,24 @@ Build Tool
 ![esun-shopping 系統架構](docs/architecture.svg)
 
 **核心設計**：
-- **Frontend**：Vue 3 SPA，透過 REST + JWT 呼叫後端
-- **Backend**：Spring Boot 3.x 三層式架構，RBAC 角色權限、訂單冪等防重送、死鎖自動重試
+- **Frontend**：Vue 3 SPA，透過 REST + JWT 呼叫後端；正式環境由 Caddy 同源代理 `/api`，前端不需寫死後端網址
+- **Backend**：Spring Boot 三層式架構，RBAC 角色權限、訂單冪等防重送、死鎖自動重試
 - **Data**：MySQL（交易與庫存）、Redis（庫存預扣 + 故障降級）、Ollama（RAG 客服問答）
-- **CI/CD**：Docker Compose 一鍵啟動、GitHub Actions 自動測試與構建
+- **CI/CD**：GitHub Actions 跑測試、建置、映像掃描、發布至 GHCR；Docker Compose 提供開發、展示、正式三種啟動方式
+
+### 設計決策
+
+| 問題 | 做法 | 為什麼 |
+|---|---|---|
+| 重送訂單會重複扣庫存 | 結帳帶 `requestId`（UUID），資料庫唯一約束；重試回傳原訂單 | 網路逾時後前端重送是常態，不能靠前端不重送 |
+| 多商品同時扣庫存會死鎖 | 依 `productId` 排序加鎖，仍死鎖時自動重試 | 固定順序消除常見死鎖，重試處理剩下的 |
+| 庫存熱點延遲 | Redis Lua 預扣庫存；Redis 故障時降級為只用資料庫 | 快取不能成為單點故障；資料庫仍是最終依據 |
+| 買家自己宣稱「已付款」 | 訂單一律從 `PENDING` 開始；只有驗證簽章的付款回呼能改狀態；金額由伺服器計算 | 不信任客戶端傳來的付款狀態與價格 |
+| 停用／降權後舊 token 仍可用 | 會員有 `token_version`，每次請求檢查；變更角色或停用即讓舊 token 失效 | JWT 預設無法撤銷，需要伺服器端的失效機制 |
+| 應用程式不該有 DDL 權限 | 正式環境由一次性的 Flyway `migrate` 服務以 root 建 schema，後端只用資料讀寫權限（無 DDL）的帳號 | 應用被入侵時無法改 schema |
+| 設定錯誤要早點失敗 | `prod` profile 啟動時檢查（JWT 長度、弱密碼、CORS、金流設定），程式碼內沒有任何內建密碼 | 寧可啟動失敗，也不要帶著公開的預設值上線 |
+| 出事要查得到 | 每個請求帶 Correlation ID（回應標頭 + 日誌 MDC）；正式環境輸出 JSON 日誌；Prometheus 指標與告警規則 | 見 [docs/runbook-incident.md](docs/runbook-incident.md) |
+| 依賴有漏洞 | CI 以 Trivy 擋 HIGH/CRITICAL；例外必須有負責人與到期日（`.trivyignore.yaml`） | 例外到期會被提醒，不會永久被忽略 |
 
 ---
 
@@ -120,7 +119,7 @@ Build Tool
 
 ### 互動式 API 文件（Swagger UI / OpenAPI）
 
-後端啟動後（預設 `http://localhost:8080`）：
+後端啟動後（預設 `http://localhost:8080`；快速體驗的 demo 堆疊為 `http://localhost:8081`）：
 
 | 網址 | 內容 |
 |------|------|
@@ -131,6 +130,24 @@ Build Tool
 - 需要登入的 API 已標上鎖頭：先 `POST /api/auth/login` 取得 token，按右上角 **Authorize** 貼上（不必加 `Bearer`）。公開路由的判定與 `JwtAuthFilter` 共用同一份規則，文件不會與實際驗證漂移。
 - 角色限制（BUYER / SELLER / ADMIN）寫在每個 API 的摘要中；實際檢查仍在後端 Controller。
 - **正式環境請設 `API_DOCS_ENABLED=false`**：文件端點會直接回 404（預設為開啟，方便本機開發）。
+
+### 端點總覽
+
+除下列公開路由外，所有 `/api/**` 都需要 `Authorization: Bearer <token>`（公開規則集中在 `JwtAuthFilter.isPublicRoute`，Swagger 文件共用同一份）：註冊／登入／忘記與重設密碼、付款回呼、AI 客服、`GET /api/products/available`、商品評論與推薦的讀取。
+
+| 模組 | 路徑 |
+|---|---|
+| 認證 | `/api/auth/*`（register、login、forgot-password、reset-password、change-password） |
+| 商品 | `/api/products/*`、`/api/admin/products/*`、`/api/seller/products/*` |
+| 購物車 | `/api/cart/*`（含 checkout、coupon-preview） |
+| 訂單 | `/api/orders/*`、`/api/seller/orders/*`、`/api/admin/orders/*` |
+| 付款 | `/api/orders/{id}/payment`、`/api/payments/*` |
+| 會員 | `/api/member/profile`、`/api/member/addresses/*`、`/api/admin/members/*` |
+| 評論／推薦 | `/api/products/{id}/reviews`、`/api/seller/reviews/*`、`/api/recommendations` |
+| 優惠券／稽核 | `/api/admin/coupons/*`、`/api/admin/audit-logs` |
+| AI 客服 | `POST /api/support/ask` |
+
+完整、可試打的清單以 Swagger UI 為準。
 
 ### 新增商品
 POST /api/products
@@ -152,27 +169,24 @@ GET /api/products/available
 ---
 
 ### 建立訂單
-POST /api/orders
+POST /api/orders（需登入）
 
 ```json
 {
   "requestId": "550e8400-e29b-41d4-a716-446655440000",
-  "memberId": "1001",
-  "payStatus": "PAID",
+  "shippingAddressId": 1,
+  "couponCode": "（可省略的優惠券代碼）",
   "items": [
-    {
-      "productId": "P002",
-      "quantity": 2
-    },
-    {
-      "productId": "P003",
-      "quantity": 1
-    }
+    { "productId": "P002", "quantity": 2 },
+    { "productId": "P003", "quantity": 1 }
   ]
 }
 ```
 
-`requestId` 必須是小寫 canonical UUID。前端同一次結帳的網路或 HTTP 失敗重試時，請保留完全相同的 request payload 與 `requestId`；若訂單已建立，重試會以 HTTP 200 回傳原本的 `orderId`，不會再次扣庫存。若結帳結果未確認，修改購物車內容前應先使用原本的 payload 與 `requestId` 重試並確認結果；系統目前沒有登入驗證，僅會阻擋同一 requestId 被其他 memberId 使用。
+- 訂單所屬會員由 JWT 決定；請求中的 `memberId` 為了相容仍可傳，但會被忽略。`payStatus` 同樣被忽略：訂單一律從 `PENDING` 開始，只能經驗證簽章的付款回呼改變。
+- 下單前會員必須先有收件地址（`POST /api/member/addresses`，欄位 `label`、`receiverName`、`phone`、`postalCode`、`address`、`isDefault`），否則回 400「請先新增或選擇收件地址」；`shippingAddressId` 未帶時使用預設地址。
+- `couponCode` 可省略；折扣金額由伺服器計算，客戶端只提供代碼。
+- `requestId` 必須是小寫 canonical UUID。前端同一次結帳的網路或 HTTP 失敗重試時，請保留完全相同的 request payload 與 `requestId`；若訂單已建立，重試會以 HTTP 200 回傳原本的 `orderId`，不會再次扣庫存。若結帳結果未確認，修改購物車內容前應先使用原本的 payload 與 `requestId` 重試並確認結果；同一個 `requestId` 不能被其他會員使用。
 
 ---
 
@@ -180,7 +194,7 @@ POST /api/orders
 
 ### 1. 建立資料庫
 
-先安裝 MySQL，建立 schema：
+最簡單的方式是用開發用的 Compose 啟動 MySQL（首次啟動會自動執行 `backend/DB/` 下的 SQL；需要先完成下一步的 `.env`，裡面要有 `DB_PASSWORD`）。若改用自己安裝的 MySQL，請手動建立 schema 並依序執行下列檔案：
 
 ```sql
 CREATE DATABASE esun_shop;
@@ -195,13 +209,13 @@ CREATE DATABASE esun_shop;
 既有資料庫請另外執行一次可追加的 migration `backend/DB/04_add_order_request.sql`，不要重新執行會刪除資料表的 `01_schema.sql`。以下命令適用於 Bash／Git Bash（PowerShell 不支援此處的 `<` shell 輸入重導向）。使用目前 Docker Compose 的 `mysql` service 時，可在專案根目錄執行：
 
 ```bash
-docker compose exec -T mysql mysql -uroot -p"${DB_PASSWORD:-123456}" esun_shop < backend/DB/04_add_order_request.sql
+docker compose exec -T mysql mysql -uroot -p"$DB_PASSWORD" esun_shop < backend/DB/04_add_order_request.sql
 ```
 
 也可直接連線到 MySQL 執行：
 
 ```bash
-mysql -h localhost -P "${DB_PORT:-3306}" -uroot -p"${DB_PASSWORD:-123456}" esun_shop < backend/DB/04_add_order_request.sql
+mysql -h localhost -P "${DB_PORT:-3306}" -uroot -p"$DB_PASSWORD" esun_shop < backend/DB/04_add_order_request.sql
 ```
 
 ---
@@ -220,11 +234,12 @@ cp .env.example .env
 
 ```
 DB_NAME=esun_shop
-DB_PASSWORD=123456
+DB_PASSWORD=（自行填入，不可留空）
 DB_PORT=3306
 DB_HOST=localhost
 DB_USERNAME=root
 SERVER_PORT=8080
+JWT_SECRET=（至少 32 bytes，自行產生，例如 openssl rand -base64 48）
 ```
 
 `.env` 已列入 `.gitignore`，不會被提交，可自行填入本機密碼。
@@ -235,7 +250,7 @@ SERVER_PORT=8080
 docker compose up -d
 ```
 
-> ⚠️ **Spring Boot 不會自動讀取 `.env`。** 若後端不透過 Docker、直接用 `mvn` 或 IDE 啟動，必須先把 `.env` 匯出成環境變數（做法見下方「3. 啟動後端」），否則會套用 `application.yml` 中的預設值（`localhost:3306`、`root`、`123456`）。
+> ⚠️ **Spring Boot 不會自動讀取 `.env`。** 若後端不透過 Docker、直接用 `mvn` 或 IDE 啟動，必須先把 `.env` 匯出成環境變數（做法見下方「3. 啟動後端」），否則後端會因為缺少 `DB_PASSWORD`、`JWT_SECRET` 而無法啟動（這兩項刻意沒有預設值，避免倉庫裡出現公開的密碼／簽章金鑰）；`DB_HOST`、`DB_PORT` 等非機密設定仍有預設值（`localhost:3306`、`root`）。
 >
 > 若你的 `.env` 改過 `DB_PORT`（例如本機 3306 已被原生 MySQL 佔用，改用 3310），漏了這一步後端就會連到錯誤的資料庫，前端會顯示「商品載入失敗」、「資料庫操作失敗」，請見 [常見問題](#常見問題)。
 
@@ -320,14 +335,27 @@ http://localhost:5173
 
 ## 測試方式
 
-可透過前端畫面測試以下功能：
+**自動化測試**（需要 Docker，整合測試用 Testcontainers 啟動真實 MySQL / Redis）：
 
-- 查詢商品列表
-- 新增商品
-- 建立單商品訂單
-- 建立多商品訂單
-- 驗證庫存扣減
-- 驗證庫存不足交易回滾
+```bash
+cd backend && mvn test        # 單元 + 整合測試，並檢查 JaCoCo 覆蓋率門檻（4 個核心 service ≥ 80%）
+cd frontend && npm test       # Vitest + node:test
+```
+
+重點涵蓋：訂單建立／冪等／回滾、庫存並行與真實死鎖重試、Redis 故障降級、付款回呼（含 ECPay 簽章）、權限邊界、正式環境設定檢查、Flyway 採用既有 schema。CI（[.github/workflows/ci.yml](.github/workflows/ci.yml)）在每個 PR 執行上述測試，以及設定驗證、映像建置與漏洞掃描。
+
+**手動測試**：見 [docs/MANUAL_TESTING_GUIDE.md](docs/MANUAL_TESTING_GUIDE.md)，或用「快速體驗」啟動後透過前端畫面操作。
+
+**負載測試**：`bench/` 內有 k6 腳本（正常、死鎖壓力、缺貨、優惠券），說明見 [bench/README.md](bench/README.md)。
+
+---
+
+## 維運與部署
+
+- **正式環境**：`docker-compose.prod.yml` + 自己的 `.env.prod`（由 `.env.prod.example` 複製，不會提交）。只有 Caddy 對外開 80/443；後端以非 root、唯讀檔案系統、移除 capabilities 執行。
+- **監控**：疊加 `docker-compose.monitoring.yml`（Prometheus、Alertmanager、Grafana，只綁 127.0.0.1）；告警規則與事故處理見 [docs/runbook-incident.md](docs/runbook-incident.md)。
+- **備份與機密輪替**：`scripts/mysql-backup.sh`；流程見 [docs/security/secrets-and-rotation.md](docs/security/secrets-and-rotation.md)。
+- **部署**：CI 在 `advanced-v2` 發布映像到 GHCR 並可透過 SSH 部署到 VM（含健康檢查與自動回滾）。`deploy` job 預設**不啟用**，需設定 repository variable `DEPLOY_ENABLED=true`；細節見 [docs/tasks/075-phase33-18-b3-deploy-pipeline-prompts.md](docs/tasks/075-phase33-18-b3-deploy-pipeline-prompts.md)。
 
 ---
 
@@ -400,7 +428,7 @@ backend/DB/02_data.sql
 ### 啟動 Ollama 並下載模型
 
 ```bash
-docker-compose up ollama   # 或本機安裝：ollama serve
+docker compose up -d ollama   # 或本機安裝：ollama serve
 
 docker exec esun-ollama ollama pull llama3.1
 docker exec esun-ollama ollama pull nomic-embed-text
@@ -445,7 +473,7 @@ llm:
 
 並設定環境變數 `ANTHROPIC_API_KEY`。目前 `ClaudeLlmClient` 僅為框架 stub（尚未實作實際呼叫），呼叫客服 API 會回傳 501，待後續階段補上實作。
 
-**尚未涵蓋（留待後續階段）**：`ClaudeLlmClient` 的實際呼叫實作、多輪對話記憶、串流回應（SSE）、速率限制、token 用量監控。
+**尚未涵蓋（目前不計畫實作）**：`ClaudeLlmClient` 的實際呼叫實作、多輪對話記憶、串流回應（SSE）、速率限制、token 用量監控。
 
 ---
 
