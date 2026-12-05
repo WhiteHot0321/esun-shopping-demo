@@ -357,7 +357,7 @@ Date: 2026-11-26 (Asia/Taipei)。Executor: Claude Code（單一寫入者）。Br
 | 9 | Retry | `OrderRetryTest` 6/6、`RealDeadlockRetryIntegrationTest` 1/1（20 個併發呼叫，真的死鎖）、`RedisUnavailableOrderIntegrationTest` 1/1。**R1 成立**：`getRetryCount()` 差值 = 2、`shop.orders.lock.retry` 差值 = 2.0、`...exhausted` 在耗盡情境 = 1.0、不可重試例外只計 1 次且保留原例外。**沒有走 R2** |
 | 10 | JSON 契約差異 | 3.5.16（`c32a123` 的 jar）與 4.1.3 各起一次（各自乾淨的 `mysql:8.0` + `backend/DB` initdb，Redis 關閉），25 個請求，`sort_keys` 後 diff：**狀態碼與 body 一致**。只遮蔽 token、訂單編號、時間戳的數字內容（保留時間戳格式形狀；小數秒位數也遮蔽，因為一次 `.99` vs `.999` 是尾端 0 被省略的取樣差異，不是版本差異） |
 | 11 | `docker-compose.prod.yml` 整套本機起（隨機臨時密碼、`127.0.0.1:18088`、專案名 `b088smoke`） | `migrate` exit 0；backend healthy；管理埠 readiness `{"status":"UP"}`；Prometheus scrape 正常；Caddy 代理 `/api/products/available` 200；`/`=SPA；`/actuator/health` 經 edge 回 `text/html`（不是 actuator）；`/api/v3/api-docs` 401；backend 日誌為一行一個 JSON，OpenJDK 17.0.21。已 `down -v`，scratch 檔刪除 |
-| 12 | PR CI 六個 check、Codex C 階段 | **待 CI／C 階段（見 Next step）** |
+| 12 | PR CI 六個 check、Codex C 階段 | 2026-11-26 `fc112de` 的 PR CI 全綠（JDK 17）；合併 advanced-v2 後見 §11。C 階段**未開始** |
 
 JSON 契約請求清單（皆 old==new）：商品列表、評論（空／有資料）、register、login（成功／錯誤 401）、profile、address 建立／列表、訂單建立（200）／驗證失敗（400）／列表／詳情／不存在（404）／無 token（401）、評論建立（201）、cart、malformed JSON（400）、admin login、admin 建商品與補貨、**audit-logs（含 `before`/`after` JSON 欄位，走 Jackson 3 的 repository 路徑）**、admin products／members／orders。**未涵蓋**：`/v3/api-docs` 輸出（springdoc 3 / swagger-core 3.0.0 的 spec 預期有差異，只由 `OpenApiDocsTest` 驗結構）、付款流程、優惠券、Redis 路徑、`spring.jackson.time-zone` 只間接由 `createdAt` 的格式與值驗證。
 
@@ -376,3 +376,43 @@ JSON 契約請求清單（皆 old==new）：商品列表、評論（空／有資
 1. 開 PR、讓 CI 跑（六個 check）；**不 merge**。
 2. C 階段：Codex 獨立審查（diff、§4.4 兩種紅燈輸出、Trivy 三組輸出、JSON 契約 diff 方法與其未涵蓋範圍）。
 3. 12/10 go/no-go 仍按 §7.3 判準，決定權在 owner。
+
+## 11. 合併 advanced-v2 後收尾（2026-12-05）
+
+Executor: Claude Code（單一寫入者，worktree `boot4-finish-d1a51f`，推回 `claude/spring-boot-4-4d89e7`，沒有 rebase、沒有 force push）。合併對象 `origin/advanced-v2` @ `f678fe6`（含 PR #36、#37 RAG R1）。**未 merge PR #28**。
+
+### 風險等級與審查
+
+AGENTS.md 分級：**critical**。框架大版本升級改到所有接線：訂單死鎖重試（Spring Retry + AOP）、JWT filter、付款 callback、Flyway、Jackson 序列化。本 session（Claude）的自我檢查**不足以**當作審查；合併前仍需 C 階段 Codex 獨立審查（§7.3 判準 #3：12/10 前要完成）。
+
+### Problem
+
+PR #28 寫於 11/26，之後 advanced-v2 多了 20 多個 commit（demo compose、移除寫死的密碼、CI `DEPLOY_ENABLED`／`PACKAGES_REFRESH`、Caddy 例外續期、README 改寫、tasks 087/089/090、RAG R1），GitHub 顯示 CONFLICTING。
+
+### Solution
+
+| 步驟 | 內容 |
+|---|---|
+| 合併 `6f72364` | 衝突只有兩個檔案。`.trivyignore.yaml`：保留 advanced-v2 續期後的 Caddy 條目（CVE-2026-78661，2026-12-14，tracking 087），維持本分支刪掉兩條 spring-webmvc 例外。`docs/project-state.md`：兩邊段落都保留。其餘（`application.yml` 無預設密碼、`src/test/resources/config/application.yml`、`PaymentDisabledIntegrationTest`、R1 程式）自動合併 |
+| Boot 4 調整 `651cb17` | ① R1 的 `PolicyCorpusTest`、`RetrievalEvaluationTest` 用的是 Jackson 2 `com.fasterxml.jackson.databind`；能編譯只是因為 jjwt／logstash 間接帶進 Jackson 2，改成 Jackson 3 `tools.jackson.databind`，與分支其他程式一致。② `FlywayAutoConfigurationWiringIntegrationTest` 的兩個 case 原本寫死只有 V1/V2；R1 加了 `V3__rag_policy_source.sql`，改為期待 V1..V3，並新增斷言檢查 V3 真的生效（`doc_embedding.source_type` 含 `'policy'`、有 `embed_model` 欄） |
+| R1 的 main 程式 | 不用改：`OllamaLlmClient`／健康檢查用的是 spring-web 的靜態 `RestClient.builder()`，不依賴 Boot 4 拆出去的 `spring-boot-restclient` 自動設定，所以 `spring-boot-starter-restclient` 維持 test scope 即可 |
+| README | 技術棧表 `Spring Boot 3.5` → `4.1` |
+
+### Verification（本機，Docker 29.8.0、Maven 3.9.14、JDK 21；映像內 JDK 17.0.21）
+
+| 項目 | 結果 |
+|---|---|
+| 合併前 baseline（`fc112de`）`mvn -B clean test` | **63 classes／341 tests／0 fail／0 error／0 skip**，JaCoCo `All coverage checks have been met`，5:50 |
+| 合併後、修正前 | 387 tests，**2 fail**（就是上面兩個 Flyway 接線 case：實際 `["1","2","3"]`、期待 `["1","2"]`），1 skip |
+| 修正後（`651cb17`）`mvn -B clean test` | **72 classes／387 tests／0 fail／0 error／1 skip**，JaCoCo 通過，5:46。skip 的是 `RetrievalEvaluationTest`（需要本機 Ollama，用 system property 開啟，在 advanced-v2 上也是 skip） |
+| 數量對帳 | 341（本分支）+ 合併帶進來的 46 = 387；新增 9 個類別都是 R1 的（`Bm25IndexTest`、`RetrievalServiceTest`、`DocEmbeddingRepositoryIntegrationTest` 等）。advanced-v2 本身的總數本 session 沒有重跑 |
+| `docker compose -f docker-compose.demo.yml config -q` | exit 0 |
+| 前端 | 本分支沒改 `frontend/` 原始碼（合併只帶進 advanced-v2 的 `frontend/Dockerfile`），沒有重跑 `npm test` |
+| Trivy 0.74.0（CI 旗標 `image --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1`，`docker build --pull` + `PACKAGES_REFRESH` → `docker save` → `--input`） | 本分支映像（jar 內 `spring-boot-4.1.3`、`spring-webmvc-7.0.11`）：**空 ignore 檔 exit 0**（ubuntu 26.04 0、`app/app.jar` 0、`usr/bin/pebble` 0），committed ignore 也是 exit 0 |
+| 負向證明 | advanced-v2 `f678fe6` 的 `backend/` 映像（`spring-boot-3.5.16`、`spring-webmvc-6.2.19`）：空 ignore → **exit 1**，CRITICAL 2：CVE-2026-47884、CVE-2026-47890；本分支的 committed ignore（已無 Spring 條目）→ 同樣 exit 1。也就是說：例外刪掉是因為真的修好了，不是 gate 失效 |
+| `check-trivy-expiry.sh` | exit 0，剩 1 條（Caddy，2026-12-14，已進 14 天警示窗） |
+
+### 待辦（不在本 session）
+
+1. **Codex C 階段獨立審查**：未開始。12/10 判準 #3 要求 12/10 前完成。
+2. Caddy CVE-2026-78661 與 Spring 例外同一天（12/14）到期，這是 task 087 的範圍，本分支不處理；但 PR #28 合併後，CI 的映像 gate 只剩這一條例外。
