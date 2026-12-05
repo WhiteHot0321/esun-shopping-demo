@@ -98,4 +98,5 @@
 | [084-phase33-22-callback-review.md](084-phase33-22-callback-review.md) | 084 — #22: adversarial review of the inbound ECPay callback |
 | [085-phase33-codex-review-prompts.md](085-phase33-codex-review-prompts.md) | 085 — Phase 3.3 independent review prompts for Codex |
 | [086-trivy-expiry-warning.md](086-trivy-expiry-warning.md) | 086 — Warn in CI before a Trivy exception expires |
-| [088-spring-boot-4-migration.md](088-spring-boot-4-migration.md) | 088 — Spring Boot 3.5.16 → 4.x 遷移（A 段：定位，只讀） |
+| [089-ci-stale-package-cache.md](089-ci-stale-package-cache.md) | 089 — Stale Docker layer cache let fixed Alpine CVEs fail the image gate |
+| [090-rag-support-hybrid-and-order-tools.md](090-rag-support-hybrid-and-order-tools.md) | 090 — Support assistant: hybrid retrieval over policies + order-status tools |
