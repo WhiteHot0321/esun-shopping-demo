@@ -423,13 +423,22 @@ backend/DB/02_data.sql
 
 ## 商品 AI 客服（RAG）
 
-新增一個唯讀的「商品 AI 客服」功能：使用者以自然語言提問 → 系統用 RAG 從商品與常見問答中檢索相關資料 → LLM 根據檢索到的資料回答，並附上引用來源。預設使用本機 Ollama（免費、離線可用），介面設計成之後可平滑切換為 Claude API。
+新增一個唯讀的「AI 客服」功能：使用者以自然語言提問 → 系統用 RAG 從商品、常見問答與購物政策文件中檢索相關資料 → LLM 根據檢索到的資料回答，並附上引用來源；**已登入**的會員另外可以問自己的訂單狀態（見下方「訂單查詢」）。預設使用本機 Ollama（免費、離線可用），介面設計成之後可平滑切換為 Claude API。
+
+> **展示堆疊不含 Ollama。** `docker-compose.demo.yml` 沒有 Ollama 服務，且設定 `LLM_INDEXING_ENABLED=false`，所以在展示環境中 AI 客服會回 503（前端顯示錯誤訊息與「重新詢問」），其他購物功能不受影響。要試用客服，請用開發堆疊 `docker-compose.yml`（含 Ollama 容器）或在本機安裝 Ollama，再依下方步驟下載模型。
 
 ### 啟動 Ollama 並下載模型
 
-```bash
-docker compose up -d ollama   # 或本機安裝：ollama serve
+兩個模型合計約 6.4 GB（`qwen3:8b` 約 5.2 GB、`bge-m3` 約 1.2 GB），第一次下載需要一些時間。
 
+```bash
+# 方式一：本機安裝的 Ollama
+ollama serve                  # 若已以系統服務執行可略過
+ollama pull qwen3:8b
+ollama pull bge-m3
+
+# 方式二：開發堆疊的 Ollama 容器
+docker compose up -d ollama
 docker exec esun-ollama ollama pull qwen3:8b
 docker exec esun-ollama ollama pull bge-m3
 
@@ -437,11 +446,51 @@ docker exec esun-ollama ollama pull bge-m3
 curl -s http://localhost:11434/api/tags
 ```
 
-預設模型：對話 `qwen3:8b`（請求帶 `think: false` 關閉思考以降低延遲）、embedding `bge-m3`（多語、1024 維）。可用 `OLLAMA_CHAT_MODEL` / `OLLAMA_EMBED_MODEL` 覆寫。
+預設模型：對話 `qwen3:8b`（支援 tool calling；請求帶 `think: false` 關閉思考以降低延遲）、embedding `bge-m3`（多語、1024 維）。可用 `OLLAMA_CHAT_MODEL` / `OLLAMA_EMBED_MODEL` 覆寫。
+
+### 設定（環境變數）
+
+以 `backend/src/main/resources/application.yml` 為準；範例值見 `.env.example`。
+
+| 環境變數（屬性） | 預設 | 說明 |
+|---|---|---|
+| `LLM_PROVIDER`（`llm.provider`） | `ollama` | `ollama` 或 `claude`（後者目前為 stub，回 501） |
+| `LLM_INDEXING_ENABLED`（`llm.indexing.enabled`） | `true` | 啟動時是否建立／更新 embedding 索引；展示堆疊設為 `false` |
+| `OLLAMA_BASE_URL`（`llm.ollama.base-url`） | `http://localhost:11434` | Ollama 位址；開發堆疊的埠可用 `OLLAMA_PORT` 改 |
+| `OLLAMA_CHAT_MODEL`（`llm.ollama.chat-model`） | `qwen3:8b` | 對話模型（訂單查詢需要支援 tools 的模型） |
+| `OLLAMA_EMBED_MODEL`（`llm.ollama.embed-model`） | `bge-m3` | embedding 模型；更換後不同模型的向量會自動重建 |
+| `OLLAMA_TIMEOUT_SECONDS`（`llm.ollama.timeout-seconds`） | `30` | 每次呼叫 Ollama 的逾時秒數 |
+| `RAG_TOP_K`（`llm.rag.top-k`） | `4` | 每題提供給模型的資料筆數 |
+| `RAG_MODE`（`llm.rag.mode`） | `vector` | `vector` / `hybrid` / `bm25`，其他值啟動失敗 |
+| `RAG_HYBRID_CANDIDATES`（`llm.rag.hybrid.candidates`） | `5` | hybrid：每個檢索器取前幾名進入融合 |
+| `RAG_HYBRID_RRF_K`（`llm.rag.hybrid.rrf-k`） | `60` | hybrid：RRF 的 k |
+| `RAG_HYBRID_BM25_WEIGHT`（`llm.rag.hybrid.bm25-weight`） | `0.5` | hybrid：BM25 權重（向量權重為 1） |
+| （`llm.support.max-tool-rounds`） | `2` | 已登入時最多幾輪工具呼叫，只接受 0–2 |
+| `ANTHROPIC_API_KEY`（`llm.claude.api-key`） | 空 | 僅 `LLM_PROVIDER=claude` 時需要；請放在不進版控的 `.env`，不要寫進 repo |
 
 後端啟動時（`EmbeddingIndexRunner`）會掃描 `product`、`faq` 資料表與政策文件 `backend/src/main/resources/support/policies/*.md`（依 `##` 切段，內容為依 FAQ 改寫的範例），為尚未建立、內容或來源資料已更新、或由不同 embedding 模型產生的項目呼叫 embedding API 並寫入 `doc_embedding` 表（每列記錄 `embed_model`）；若 Ollama 尚未啟動，索引會略過並記錄警告，不影響其餘功能正常啟動。
 
-檢索模式 `RAG_MODE`（`llm.rag.mode`）：`vector`（預設）、`hybrid`（BM25 關鍵字 + 向量，以 Reciprocal Rank Fusion 融合；`RAG_HYBRID_CANDIDATES` / `RAG_HYBRID_RRF_K` / `RAG_HYBRID_BM25_WEIGHT` 預設 5 / 60 / 0.5）、`bm25`；取前 `RAG_TOP_K`（預設 4）筆。不同模型產生的向量不會互相比較。預設選 `vector` 是因為在 30 題離線評估中，調整後最好的 hybrid 也只追平 vector 的 recall@4、MRR 仍較低；評估表見 `docs/tasks/090-rag-support-hybrid-and-order-tools.md`。
+檢索模式 `RAG_MODE`（`llm.rag.mode`）：`vector`（預設）、`hybrid`（BM25 關鍵字 + 向量，以 Reciprocal Rank Fusion 融合；`RAG_HYBRID_CANDIDATES` / `RAG_HYBRID_RRF_K` / `RAG_HYBRID_BM25_WEIGHT` 預設 5 / 60 / 0.5）、`bm25`；取前 `RAG_TOP_K`（預設 4）筆。不同模型產生的向量不會互相比較。預設選 `vector` 是因為在 30 題離線評估中，調整後最好的 hybrid 也只追平 vector 的 recall@4、MRR 仍較低。
+
+### 檢索評估
+
+本機 Ollama 0.40.21 + `bge-m3`，語料 29 筆（3 商品 + 10 FAQ + 16 政策段落），30 題（20 題改寫式語意問題 + 10 題關鍵字問題），每題列出所有可回答的來源：
+
+| 模式 | recall@4 | MRR@10 |
+|---|---|---|
+| **`vector`（預設）** | **0.989** | **1.000** |
+| `hybrid`（預設參數：candidates 5、k 60、BM25 權重 0.5） | 0.989 | 0.983 |
+| `hybrid`（原設計參數：candidates 20、k 60、權重 1.0） | 0.872 | 0.869 |
+| `bm25` | 0.739 | 0.753 |
+
+`bge-m3` 在關鍵字題已全對，BM25 能補的空間有限，在改寫題反而帶來雜訊。題目與語料都很小、由實作者撰寫，差異來自少數幾題；語料變大或出現大量型號、代碼時應重新評估 hybrid。完整 12 組參數表、每題結果與重跑方式（`mvn test -Drag.eval=true -Dtest=RetrievalEvaluationTest`，需本機 Ollama，CI 不跑）見 `docs/tasks/090-rag-support-hybrid-and-order-tools.md`。
+
+### 訂單查詢（需登入）
+
+- 請求帶有效的 `Authorization: Bearer <JWT>` 時，後端才會提供兩個**唯讀**工具給模型：`get_order_status(order_id)` 與 `list_my_recent_orders(limit ≤ 5)`。會員身分一律取自 JWT，模型給的會員 id／email 會被忽略；查別人的或不存在的訂單都回同樣的「找不到此訂單」。工具不能取消、付款或修改任何資料。
+- 未帶 `Authorization`：照常回答商品與政策問題；問到訂單時模型會請使用者先登入（這條路徑沒有工具）。
+- 帶了 `Authorization` 但無效（過期、簽章錯、會員被停用或角色變更後撤銷的舊 token、非 Bearer 格式或空值）：回 **401**，不會默默降級成匿名。前端 `api.js` 會清除本地 token 並觸發 `auth-expired`，客服視窗提示「登入已失效，請重新登入」。
+- 訂單內容只出現在模型的文字回答中，`sources` 不含訂單條目。
 
 > 既有的開發資料庫（已建立的 `esun-shopping_dev-mysql-data` volume）不會重跑 initdb，需手動套用一次 `backend/DB/17_rag_policy_source.sql`（可重複執行）；Flyway 環境由 `V3__rag_policy_source.sql` 自動套用。
 
@@ -468,7 +517,7 @@ POST /api/support/ask
 
 `sources[].similarity` 沿用舊欄位名稱，內容是目前檢索模式的分數（vector 為餘弦相似度、hybrid 為 RRF 分數、bm25 為 BM25 分數），只用於同一次回答內排序。
 
-錯誤情境：問題為空或超過 500 字 → 400；Ollama 無法連線或逾時 → 503；切換為 Claude 但尚未實作 → 501。
+錯誤情境：問題為空或超過 500 字 → 400；帶了無效的 `Authorization` → 401；Ollama 無法連線或逾時 → 503；切換為 Claude 但尚未實作 → 501。
 
 ### 切換為 Claude API
 
