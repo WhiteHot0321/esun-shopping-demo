@@ -478,7 +478,7 @@ inspector 自述限制：靜態審查；讀不到 Trivy 原始輸出、Flyway �
 
 | ID | 發現 | 驗證 | 處置 |
 |---|---|---|---|
-| 088-JSON-03 | Jackson 3 預設 `FAIL_ON_TRAILING_TOKENS=true`。`POST /api/payments/callback` 收到「合法簽章 JSON 後面多帶 ` {}`」時，3.5.16 讀第一個物件並驗簽，4.1.3 在讀 body 階段就拒絕，經 `GlobalExceptionHandler.handleNotReadable` 回 400。原本沒有測試固定此行為 | 以 `PaymentIntegrationTest#validlySignedCallbackWithTrailingJsonIsRejectedAndChangesNothing` 驗證（見下） | **Owner 決定：接受新的嚴格行為並補測試**（不放寬全域 Jackson 設定、不動驗簽與付款狀態規則、不動 ECPay 表單回呼）。該測試以既有 `signedBody(...)` 產生合法簽章 body，尾端加 ` {}`，斷言 400、payment 維持 `INITIATED`、訂單 `pay_status` 維持 0；同一 body 去掉尾端後回 200 並標為已付款，證明 400 只來自多餘 token |
+| 088-JSON-03 | Jackson 3 預設 `FAIL_ON_TRAILING_TOKENS=true`。`POST /api/payments/callback` 收到「合法簽章 JSON 後面多帶 ` {}`」時，3.5.16 讀第一個物件並驗簽，4.1.3 在讀 body 階段就拒絕，經 `GlobalExceptionHandler.handleNotReadable` 回 400。原本沒有測試固定此行為 | 以 `PaymentIntegrationTest#validlySignedCallbackWithTrailingJsonIsRejectedAndChangesNothing` 驗證（見下） | **Owner 決定：接受新的嚴格行為並補測試**（不放寬全域 Jackson 設定、不動驗簽與付款狀態規則、不動 ECPay 表單回呼）。該測試以既有 `signedBody(...)` 產生合法簽章 body，尾端加 ` {}`，斷言 400、payment 維持 `INITIATED`、訂單 `pay_status` 維持 0；同一 body 去掉尾端後回 200 並標為已付款，證明 400 只來自多餘 token。**基準實測**：把同一個測試方法放進 `f678fe6`（Boot 3.5.16）執行，帶尾端 ` {}` 的請求回 **200**（`Status expected:<400> but was:<200>`），證實這是 Boot 4 引入的行為差異 |
 
 此項與第 3 輪的修正一樣，未由 Codex 複檢。
 
