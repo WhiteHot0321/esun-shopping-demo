@@ -485,6 +485,10 @@ curl -s http://localhost:11434/api/tags
 
 `bge-m3` 在關鍵字題已全對，BM25 能補的空間有限，在改寫題反而帶來雜訊。題目與語料都很小、由實作者撰寫，差異來自少數幾題；語料變大或出現大量型號、代碼時應重新評估 hybrid。完整 12 組參數表、每題結果與重跑方式（`mvn test -Drag.eval=true -Dtest=RetrievalEvaluationTest`，需本機 Ollama，CI 不跑）見 `docs/tasks/090-rag-support-hybrid-and-order-tools.md`。
 
+### 實機量測（RTX 3060 Ti 8 GB）
+
+預設設定、本機 Ollama 0.40.21，10 題固定問題連跑 3 輪：一次模型呼叫的問題約 1.5–2.5 秒，訂單問題（工具呼叫 + 第二次模型呼叫）約 3.5–3.9 秒，冷啟動第一題 5.3 秒（模型檔已在系統快取）。兩個模型同時常駐 GPU，VRAM 峰值 7249 / 8192 MiB、沒有 CPU offload。若有其他程式（例如遊戲）同時佔用 GPU，模型會反覆換入換出，請求會超過 30 秒逾時而回 503。逐題回答、限制與觀察見 `docs/tasks/090-rag-support-hybrid-and-order-tools.md` 的 R3 段。
+
 ### 訂單查詢（需登入）
 
 - 請求帶有效的 `Authorization: Bearer <JWT>` 時，後端才會提供兩個**唯讀**工具給模型：`get_order_status(order_id)` 與 `list_my_recent_orders(limit ≤ 5)`。會員身分一律取自 JWT，模型給的會員 id／email 會被忽略；查別人的或不存在的訂單都回同樣的「找不到此訂單」。工具不能取消、付款或修改任何資料。
