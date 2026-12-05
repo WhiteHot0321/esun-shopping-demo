@@ -9,8 +9,8 @@
       @keydown.esc="toggle(false)">
       <header class="support__head">
         <div>
-          <h2 id="support-title">商品 AI 客服</h2>
-          <p class="muted">回答僅根據商品資料與 FAQ</p>
+          <h2 id="support-title">AI 客服</h2>
+          <p class="muted">{{ auth.isAuthenticated ? '回答根據商品、FAQ、購物政策與您的訂單' : '回答根據商品、FAQ 與購物政策；查詢訂單請先登入' }}</p>
         </div>
         <button type="button" class="icon-button" aria-label="關閉客服視窗" @click="toggle(false)">×</button>
       </header>
@@ -28,7 +28,7 @@
           <p>{{ message.text }}</p>
           <ul v-if="message.sources?.length" class="bubble__sources">
             <li v-for="(source, index) in message.sources" :key="index">
-              <span class="badge badge--muted">{{ source.sourceType === 'product' ? '商品' : 'FAQ' }}</span>
+              <span class="badge badge--muted">{{ sourceLabel(source.sourceType) }}</span>
               {{ source.title }}
             </li>
           </ul>
@@ -52,11 +52,20 @@
 </template>
 
 <script setup>
-import { nextTick, ref } from 'vue'
+import { computed, nextTick, ref } from 'vue'
 import { askSupport } from '../supportApi'
+import { useAuthStore } from '../stores/auth'
+
+// The JWT is attached by api.js's request interceptor whenever one is stored, which is what lets the
+// backend offer the order tools; a 401 is handled there too (token cleared, `auth-expired` fired).
+const auth = useAuthStore()
 
 // Samples map to seeded FAQ entries (04_faq.sql) so first-time users get a grounded answer.
-const samples = ['怎麼申請退換貨？', '有哪些付款方式？', '出貨後多久會到？']
+// The order sample is only offered when signed in: anonymous callers are told to log in instead.
+const baseSamples = ['怎麼申請退換貨？', '有哪些付款方式？', '出貨後多久會到？']
+const samples = computed(() => auth.isAuthenticated ? [...baseSamples, '我最近的訂單狀態？'] : baseSamples)
+const sourceLabels = { product: '商品', faq: 'FAQ', policy: '政策' }
+const sourceLabel = (type) => sourceLabels[type] || '資料'
 const open = ref(false)
 const question = ref('')
 const messages = ref([])
@@ -94,11 +103,17 @@ const ask = async (text) => {
     const result = await askSupport(trimmed)
     push({ role: 'assistant', text: result.answer, sources: result.sources || [] })
   } catch (err) {
-    push({
-      role: 'error',
-      text: err.response?.data?.message || '客服服務暫時無法回應，請稍後再試',
-      retry: trimmed
-    })
+    if (err.response?.status === 401) {
+      // The stored token was rejected and api.js has already cleared it. No retry button: a retry would
+      // silently go out anonymously, so ask the user to sign in again instead.
+      push({ role: 'error', text: '登入已失效，請重新登入後再詢問。' })
+    } else {
+      push({
+        role: 'error',
+        text: err.response?.data?.message || '客服服務暫時無法回應，請稍後再試',
+        retry: trimmed
+      })
+    }
   } finally {
     loading.value = false
     await nextTick()

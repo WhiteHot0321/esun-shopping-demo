@@ -1,6 +1,6 @@
 # 090 — Support assistant: hybrid retrieval over policies + order-status tools
 
-Date: 2026-12-05 (Asia/Taipei). Status: **design approved by the owner; R1 merged (PR #37, `f678fe6`; default retrieval mode `vector` after the evaluation below); R2 implemented on branch `claude/rag-r2-order-tools` (PR #38), Codex review PASS at `d7f96ed`, brought to Spring Boot 4 (090-JSON-01 below), not merged; R3 not started.** Baseline: `advanced-v2` @ `b2acf71` (R1), `f678fe6` (R2).
+Date: 2026-12-05 (Asia/Taipei). Status: **design approved by the owner; R1 merged (PR #37, `f678fe6`; default retrieval mode `vector` after the evaluation below); R2 merged (PR #38, `b167aac`; Codex review PASS at `d7f96ed`, brought to Spring Boot 4, 090-JSON-01 below); R3 (frontend, README, live run) on branch `claude/rag-r3-frontend-readme`, not merged.** Baseline: `advanced-v2` @ `b2acf71` (R1), `f678fe6` (R2), `b167aac` (R3).
 This is the optional item from the wrap-up plan ("訂單客服 RAG"); it is new functionality, not part of the wrap-up criteria.
 
 ## Goal
@@ -266,6 +266,120 @@ unchanged. Five targeted classes 44/44 before and after; full `mvn -B clean test
 Related, already part of #28 and not changed here: an Ollama HTTP body with extra tokens after the JSON object is now a 503
 (R1 `chat()` too); Ollama does not send such bodies.
 
+## R3 result (2026-12-05) — frontend, README, live run
+
+Branch `claude/rag-r3-frontend-readme` off `advanced-v2` @ `b167aac`. Risk: small. No backend code changed.
+
+### What was built
+
+- **`SupportChat.vue`:** the JWT keeps going through `api.js`'s request interceptor (the project's only token path), so a
+  signed-in user's question carries `Authorization: Bearer …` and an anonymous one carries no header. On a 401 `api.js` already
+  clears `accessToken` / `authenticatedEmail` / `authenticatedRole` and fires `auth-expired` (App shows 「登入已失效，請重新登入」
+  and focuses the login form); the chat itself now says 「登入已失效，請重新登入後再詢問。」 **without** a retry button, because a
+  retry would silently go out anonymously. Order answers are plain model text (R2 puts no order entries in `sources`); the bubble
+  already keeps line breaks (`white-space: pre-wrap`), so lists of orders render as lines. Source badges: `policy` → 政策 (was
+  shown as FAQ). The header text and an order sample (「我最近的訂單狀態？」) depend on the sign-in state.
+- **`SupportChat.spec.js` (5 tests):** drives the real `api.js` instance through a stub axios adapter, so it checks the request
+  that would go over the wire: Bearer sent when signed in; no `Authorization` when signed out; 401 clears the three keys, fires
+  `auth-expired` once and offers no retry; other errors (503) keep the server message and the retry button and leave the token;
+  policy/FAQ/product badges. Mutation checks (reverted): the interceptor not attaching the token fails 2 tests; dropping the 401
+  branch fails 1.
+- **README:** demo compose has no Ollama (and `LLM_INDEXING_ENABLED=false`), so the assistant answers 503 there; `ollama pull
+  qwen3:8b` / `bge-m3` for a local install and for the dev container; a settings table taken from `application.yml` (`LLM_*`,
+  `OLLAMA_*`, `RAG_*`, `RAG_HYBRID_*`, `llm.support.max-tool-rounds`, `ANTHROPIC_API_KEY` without a value); the R1 round-2 numbers
+  (three modes plus the design-setting hybrid); order queries and the 401 rule.
+
+### Frontend suite (`cd frontend && npm test`, local)
+
+| run | node --test | vitest files | vitest tests | failures |
+|---|---|---|---|---|
+| before R3 (`b167aac`) | 3 / 3 | 8 | 91 | 0 |
+| after R3 | 3 / 3 | 9 | 96 | 0 |
+
+`npm run build` succeeds.
+
+### Live run (recorded, informational)
+
+**Setup.** Windows 11, RTX 3060 Ti 8 GB (driver 610.88), Ryzen 7 7700X, 31 GB RAM. Ollama 0.40.21 running natively,
+`qwen3:8b` (Q4_K_M, 8.2B, digest `500a1f067a9f`) and `bge-m3` (F16, 567M, digest `790764642607`), all settings at their defaults
+(`RAG_MODE=vector`, top-k 4, `think: false`, timeout 30 s, max 2 tool rounds). Backend jar from this branch on port 18080 against a
+throwaway MySQL 8.0 container initialised with `backend/DB/01–17` (removed afterwards); startup indexed 29 documents in ~7 s.
+A script registered a fresh member, added an address, created two orders through `POST /api/orders` (2 × 起司蛋糕 = 2400,
+1 × 項鍊 = 8500; status CREATED, unpaid) and sent the ten requests below **three times in a row** (run 1 starts with `qwen3:8b`
+not loaded). Latency is wall time of `POST /api/support/ask` measured by the client. GPU memory sampled with `nvidia-smi` every
+200 ms; `/api/ps` read after every request.
+
+| # | request | run 1 (s) | run 2 (s) | run 3 (s) |
+|---|---|---|---|---|
+| 1 | policy, anonymous: 退款要多久才會收到？ | 5.32 (cold) | 1.90 | 1.87 |
+| 2 | policy, anonymous: 可以寄到離島嗎？大概要多久？ | 2.31 | 2.10 | 2.16 |
+| 3 | product, anonymous: 按摩椅多少錢？ | 1.87 | 1.89 | 1.87 |
+| 4 | product, anonymous: 有適合送禮的商品嗎？ | 2.35 | 2.39 | 2.47 |
+| 5 | policy, signed in: 退款要多久才會收到？ | 2.17 | 1.95 | 1.78 |
+| 6 | order, signed in: 我的訂單 `<own id>` 現在是什麼狀態？ | 3.43 | 3.87 | 3.93 |
+| 7 | order, signed in: 我最近有哪些訂單？ | 3.83 | 3.61 | 3.51 |
+| 8 | order, signed in, someone else's seed order `Ms20250801186230` | 2.19 | 2.10 | 2.14 |
+| 9 | order, anonymous: 我的訂單 `<own id>` 現在是什麼狀態？ | 1.82 | 1.69 | 1.53 |
+| 10 | invalid token (`Bearer not-a-real-token`) | 0.00 → 401 | 0.02 → 401 | 0.02 → 401 |
+
+All 27 model-backed requests returned 200; #10 returned 401 every time without calling the model. Warm latency is ~1.5–2.5 s for
+questions answered in one model call and ~3.5–3.9 s for the order questions (tool call + second model call). The cold first request
+(5.3 s) was fast because both model files were in the OS file cache; a first start from disk was not measured.
+
+**VRAM.** Desktop baseline 1.1–1.25 GB. Loading `qwen3:8b` made Ollama evict `bge-m3` once ("predicted to exceed available
+memory") and reload it alongside right after; from then on both stayed resident: `qwen3:8b` 5.2 GB + `bge-m3` 0.64 GB, `size_vram ==
+size` for both in every `/api/ps` snapshot, all layers on the GPU (37/37 and 25/25 in the Ollama log). **Peak 7249 MiB of 8192 MiB;
+no CPU offload** in this run, with ~0.9 GB headroom.
+
+**Answers (same retrieval in all three runs; wording varies slightly):**
+
+- #1 / #5: 「退貨商品經確認無誤後，約 5-7 個工作天內原路退款…」 — correct (`returns-3`, FAQ 2). Signed in, the model did not call a tool.
+- #2: 可以寄到離島，2-3 個工作天出貨，偏遠地區另加 1-2 天 — correct (`shipping-3`, `shipping-2`).
+- #3: osii 舒壓按摩椅 NT$98000.00 — correct (`product:P001` ranked first).
+- #4: retrieval returned shipping/FAQ chunks, no product; the model said nothing is marked as a gift and suggested 「熱門商品或禮品區
+  ／禮品包」, which do not exist in the shop. **Weak:** vague and partly invented; the corpus has no "gift" signal.
+- #6: status CREATED, payment PENDING, 2 × 網友最愛起司蛋糕 at 1200, total 2400 — every number from the tool output.
+- #7: both orders with id, created time, status and total, newest first — correct; formatting varies between runs (`8,500元` vs
+  `8500.00`, ISO vs spaced time).
+- #8: 「找不到此訂單，請確認訂單編號是否正確…」 — the constant not-found result; nothing about the other member leaked.
+- #9: asks the user to log in — but in runs 2 and 3 it adds 「若未登入，請提供訂單編號給客服人員，我們將協助查詢」, which promises a
+  path that does not exist. **Weak:** prompt wording, not an authorization problem (no tools exist on the anonymous path).
+- `sources` never contains order entries (as designed in R2).
+
+**Order times are shown 8 hours early** (orders created at 23:11 Taipei were reported as 15:11). Cause, verified: `shop_order.created_at`
+is `DEFAULT CURRENT_TIMESTAMP`, the MySQL container runs in UTC (`@@system_time_zone = UTC`), while the JDBC URL says
+`serverTimezone=Asia/Taipei`. None of the compose files set a MySQL time zone, so the dev stack likely behaves the same. This is
+pre-existing and outside R3; not changed.
+
+### First attempt under GPU contention (discarded, kept as a finding)
+
+The first attempt (22:57–23:08) ran while a game was using the same GPU (100 % utilisation, VRAM 7.9–8.0 of 8 GB, ~0.6–1.8 GB system
+RAM free according to Ollama). Ollama repeatedly evicted and reloaded the two models, one `llama-server` load crashed with
+`CUDA error: shared object initialization failed`. Of the first five requests four were answered in 15–27 s and one failed with 503
+after 8 s; after that every request hit the 30 s client timeout (503). These numbers do not describe the hardware and are not used above. Two things it showed:
+
+- **Abandoned requests keep the GPU busy.** When the backend gives up after `OLLAMA_TIMEOUT_SECONDS` (30 s) and returns 503, Ollama
+  still runs the queued `/api/chat` calls; the log shows calls finishing 1 m 40 s, 3 m, 4 m 40 s and 7 m 40 s after they were sent,
+  and the queue only drained after the GPU was free. Under load, timeouts therefore pile work up instead of shedding it.
+- **A cold start under memory pressure can exceed the 30 s timeout** (R2's manual check also saw a 48 s first call). With a free GPU
+  and warm file cache it was 5.3 s.
+
+Neither is changed in R3 (backend behaviour; listed below for the owner).
+
+### Limits
+
+Three runs of ten fixed questions on one machine, one member, two unpaid orders; no concurrency; latency measured from a client on
+the same machine, so it excludes the network and the browser. Answer quality is judged by the implementer.
+
+### Open for the owner (not changed in R3)
+
+1. Ollama requests are not cancelled when the backend times out, and there is no limit on concurrent support requests (rate
+   limiting is already out of scope); consider a concurrency cap or queue-aware timeout if the assistant is exposed.
+2. The anonymous order answer sometimes invites the user to give an order number to staff; tighten the not-logged-in note in
+   `SupportService` if that matters.
+3. MySQL time zone vs `serverTimezone=Asia/Taipei` (8-hour skew on DB-default timestamps); pre-existing.
+4. "Gift" style questions have no grounding in the corpus; the model fills in generic suggestions.
+
 ## Out of scope
 
 Streaming (SSE), multi-turn memory, the Claude provider, write actions through the assistant, rate limiting of the support endpoint.
@@ -274,3 +388,6 @@ Streaming (SSE), multi-turn memory, the Claude provider, write actions through t
 
 `qwen3:8b` (≈5.2 GB) + `bge-m3` (≈1.2 GB) plus ~1.4 GB already used by the desktop is close to the 8 GB limit; if Ollama has to offload
 layers to the CPU, answers get slower. R3 measures this instead of assuming it.
+
+R3 measured (see "Live run"): with a free GPU both models fit (peak 7249 MiB of 8192, all layers on the GPU, no CPU offload). With
+another program using the GPU they did not, and requests timed out.
