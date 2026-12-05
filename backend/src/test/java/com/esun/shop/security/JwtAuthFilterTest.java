@@ -195,7 +195,7 @@ class JwtAuthFilterTest {
 
     @Test
     void askSupport_withoutToken_staysPublicAndReturns200() throws Exception {
-        when(supportService.answer("waterproof products"))
+        when(supportService.answer("waterproof products", null))
                 .thenReturn(new SupportAnswer("A waterproof product is available.", List.of()));
 
         mockMvc.perform(post("/api/support/ask")
@@ -214,6 +214,36 @@ class JwtAuthFilterTest {
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.success").value(false));
 
+        verify(supportService, never()).answer(any());
+    }
+
+    // ---- task 090 R2: optional authentication on the support route ----
+
+    @Test
+    void askSupport_withValidToken_passesTheTokenSubjectAsMember() throws Exception {
+        when(supportService.answer("where is my order", "user@example.com"))
+                .thenReturn(new SupportAnswer("It shipped.", List.of()));
+
+        mockMvc.perform(post("/api/support/ask")
+                        .header(AUTHORIZATION, validAuthHeader())
+                        .contentType("application/json")
+                        .content("{\"question\":\"where is my order\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.answer").value("It shipped."));
+    }
+
+    @Test
+    void askSupport_withInvalidToken_returns401InsteadOfAnsweringAnonymously() throws Exception {
+        for (String header : List.of("Bearer not-a-jwt", "Bearer ", "Basic dXNlcjpwYXNz")) {
+            mockMvc.perform(post("/api/support/ask")
+                            .header(AUTHORIZATION, header)
+                            .contentType("application/json")
+                            .content("{\"question\":\"where is my order\"}"))
+                    .andExpect(status().isUnauthorized())
+                    .andExpect(jsonPath("$.success").value(false));
+        }
+
+        verify(supportService, never()).answer(any(), any());
         verify(supportService, never()).answer(any());
     }
 }

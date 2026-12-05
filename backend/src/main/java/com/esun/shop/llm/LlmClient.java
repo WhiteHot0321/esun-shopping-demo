@@ -1,7 +1,16 @@
 package com.esun.shop.llm;
 
+import java.util.List;
+
 public interface LlmClient {
     String chat(String systemPrompt, String userPrompt);
+
+    /**
+     * One model turn of a tool-capable chat (task 090 R2). The caller owns the conversation: it appends the returned
+     * assistant message and the tool results, and decides how many rounds to allow. Passing no tools asks for a
+     * plain answer.
+     */
+    ChatResult chatWithTools(List<ChatMessage> messages, List<ToolSpec> tools);
 
     float[] embed(String text);
 

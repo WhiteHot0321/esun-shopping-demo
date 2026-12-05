@@ -26,6 +26,12 @@ public class ClaudeLlmClient implements LlmClient {
     }
 
     @Override
+    public ChatResult chatWithTools(java.util.List<ChatMessage> messages, java.util.List<ToolSpec> tools) {
+        throw new UnsupportedOperationException(
+                "Claude provider not yet implemented. See phase-2-1 docs.");
+    }
+
+    @Override
     public float[] embed(String text) {
         throw new UnsupportedOperationException("Claude embeddings not yet implemented");
     }

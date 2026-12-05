@@ -3,11 +3,15 @@ package com.esun.shop.service;
 import com.esun.shop.dto.SourceInfo;
 import com.esun.shop.dto.SupportAnswer;
 import com.esun.shop.exception.BusinessException;
+import com.esun.shop.llm.ChatMessage;
+import com.esun.shop.llm.ChatResult;
 import com.esun.shop.llm.LlmClient;
 import com.esun.shop.llm.OllamaUnavailableException;
 import com.esun.shop.llm.PolicyCorpus;
 import com.esun.shop.llm.RetrievalService;
 import com.esun.shop.llm.SearchResult;
+import com.esun.shop.llm.ToolCall;
+import com.esun.shop.llm.ToolSpec;
 import com.esun.shop.model.Product;
 import com.esun.shop.repository.FaqRepository;
 import com.esun.shop.repository.ProductRepository;
@@ -20,13 +24,18 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.http.HttpStatus;
 
 import java.util.List;
+import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 /**
@@ -49,13 +58,16 @@ class SupportServiceTest {
     @Mock
     private FaqRepository faqRepository;
 
+    @Mock
+    private SupportOrderTools orderTools;
+
     private SupportService supportService;
 
     @BeforeEach
     void setUp() {
         // The real bundled policy documents: they are part of the build and give policy sources their titles.
         supportService = new SupportService(retrievalService, llmClient, productRepository, faqRepository,
-                new PolicyCorpus(), 4);
+                new PolicyCorpus(), orderTools, 4, 2);
     }
 
     @Test
@@ -115,5 +127,101 @@ class SupportServiceTest {
                 .isInstanceOf(BusinessException.class)
                 .extracting(ex -> ((BusinessException) ex).getStatus())
                 .isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
+    }
+
+    // ---- task 090 R2: order tools ----
+
+    private static final List<ToolSpec> SPECS = List.of(new ToolSpec("get_order_status", "d", Map.of()));
+
+    @Test
+    void anonymousAnswer_usesPlainChatWithLoginHintAndNeverOffersTools() {
+        when(retrievalService.search(anyString(), anyInt())).thenReturn(List.of());
+        when(llmClient.chat(anyString(), anyString())).thenReturn("請先登入");
+
+        assertThat(supportService.answer("我的訂單到哪了？", null).getAnswer()).isEqualTo("請先登入");
+
+        ArgumentCaptor<String> systemPrompt = ArgumentCaptor.forClass(String.class);
+        verify(llmClient).chat(systemPrompt.capture(), eq("我的訂單到哪了？"));
+        assertThat(systemPrompt.getValue()).contains(SupportService.ANONYMOUS_ORDER_NOTE.strip())
+                .doesNotContain("get_order_status");
+        verify(llmClient, never()).chatWithTools(any(), any());
+        verifyNoInteractions(orderTools);
+    }
+
+    @Test
+    void memberAnswer_runsToolCallsForTheBoundMemberAndPassesResultsBackAsToolMessages() {
+        when(retrievalService.search(anyString(), anyInt())).thenReturn(List.of());
+        when(orderTools.specs()).thenReturn(SPECS);
+        ToolCall call = new ToolCall("get_order_status", Map.of("order_id", "O1", "member_id", "other@example.com"));
+        when(llmClient.chatWithTools(any(), any()))
+                .thenReturn(new ChatResult("", List.of(call)))
+                .thenReturn(new ChatResult("訂單 O1 已出貨", List.of()));
+        when(orderTools.execute(call, "me@example.com")).thenReturn("{\"found\":true}");
+
+        assertThat(supportService.answer("O1 到哪了", "me@example.com").getAnswer()).isEqualTo("訂單 O1 已出貨");
+
+        verify(orderTools).execute(call, "me@example.com");
+        verify(llmClient, never()).chat(anyString(), anyString());
+        ArgumentCaptor<List<ChatMessage>> messages = messagesCaptor();
+        verify(llmClient, times(2)).chatWithTools(messages.capture(), eq(SPECS));
+        List<ChatMessage> second = messages.getAllValues().get(1);
+        assertThat(second).extracting(ChatMessage::role).containsExactly("system", "user", "assistant", "tool");
+        assertThat(second.get(0).content()).contains(SupportService.MEMBER_ORDER_NOTE.strip());
+        assertThat(second.get(3).content()).isEqualTo("{\"found\":true}");
+        assertThat(second.get(3).toolName()).isEqualTo("get_order_status");
+    }
+
+    @Test
+    void memberAnswer_capsToolRoundsAndAsksOnceMoreWithoutTools() {
+        when(retrievalService.search(anyString(), anyInt())).thenReturn(List.of());
+        when(orderTools.specs()).thenReturn(SPECS);
+        ToolCall call = new ToolCall("list_my_recent_orders", Map.of());
+        // The model never stops asking for tools.
+        when(llmClient.chatWithTools(any(), any())).thenReturn(new ChatResult("", List.of(call)));
+        when(orderTools.execute(any(), any())).thenReturn("{}");
+
+        assertThat(supportService.answer("我的訂單", "me@example.com").getAnswer())
+                .isEqualTo(SupportService.TOOL_LIMIT_FALLBACK);
+
+        verify(orderTools, times(2)).execute(call, "me@example.com");
+        ArgumentCaptor<List<ToolSpec>> tools = toolsCaptor();
+        verify(llmClient, times(3)).chatWithTools(any(), tools.capture());
+        assertThat(tools.getAllValues()).containsExactly(SPECS, SPECS, List.of());
+    }
+
+    @Test
+    void memberAnswer_runsAtMostThreeToolCallsPerRound() {
+        when(retrievalService.search(anyString(), anyInt())).thenReturn(List.of());
+        when(orderTools.specs()).thenReturn(SPECS);
+        List<ToolCall> five = java.util.stream.IntStream.range(0, 5)
+                .mapToObj(i -> new ToolCall("get_order_status", Map.of("order_id", "O" + i))).toList();
+        when(llmClient.chatWithTools(any(), any()))
+                .thenReturn(new ChatResult("", five))
+                .thenReturn(new ChatResult("done", List.of()));
+        when(orderTools.execute(any(), any())).thenReturn("{}");
+
+        assertThat(supportService.answer("q", "me@example.com").getAnswer()).isEqualTo("done");
+
+        verify(orderTools, times(3)).execute(any(), eq("me@example.com"));
+        ArgumentCaptor<List<ChatMessage>> messages = messagesCaptor();
+        verify(llmClient, times(2)).chatWithTools(messages.capture(), any());
+        assertThat(messages.getAllValues().get(1)).filteredOn(m -> m.role().equals("tool")).hasSize(5)
+                .last().extracting(ChatMessage::content).asString().contains("error");
+    }
+
+    @Test
+    void toolRoundLimitAboveTheDesignCapIsRejected() {
+        assertThatThrownBy(() -> new SupportService(retrievalService, llmClient, productRepository, faqRepository,
+                new PolicyCorpus(), orderTools, 4, 3)).isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    private static ArgumentCaptor<List<ChatMessage>> messagesCaptor() {
+        return (ArgumentCaptor) ArgumentCaptor.forClass(List.class);
+    }
+
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    private static ArgumentCaptor<List<ToolSpec>> toolsCaptor() {
+        return (ArgumentCaptor) ArgumentCaptor.forClass(List.class);
     }
 }
