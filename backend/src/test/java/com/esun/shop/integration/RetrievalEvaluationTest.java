@@ -1,5 +1,6 @@
 package com.esun.shop.integration;
 
+import com.esun.shop.llm.HybridSettings;
 import com.esun.shop.llm.LlmClient;
 import com.esun.shop.llm.PolicyCorpus;
 import com.esun.shop.llm.RetrievalMode;
@@ -29,8 +30,9 @@ import java.util.Set;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * Offline retrieval evaluation for task 090 R1: runs the golden set in {@code support/eval.json} through all three
- * retrieval modes against a REAL Ollama and reports recall@4 and MRR@10. Local only - CI has no Ollama - so it is
+ * Offline retrieval evaluation for task 090 R1: runs the golden set in {@code support/eval.json} (semantic and keyword
+ * questions) through vector, BM25 and a fixed grid of hybrid settings against a REAL Ollama and reports recall@4 and
+ * MRR@10, overall and per question type. Local only - CI has no Ollama - so it is
  * disabled unless {@code -Drag.eval=true}:
  *
  * <pre>
@@ -71,44 +73,85 @@ class RetrievalEvaluationTest extends AbstractMySqlIntegrationTest {
         assertThat(embedded).as("rows embedded with %s", model).isEqualTo(products + faqs + policyCorpus.chunks().size());
 
         List<Question> questions = loadQuestions();
+        List<String> types = questions.stream().map(Question::type).distinct().sorted().toList();
         StringBuilder report = new StringBuilder();
         report.append("Embedding model: ").append(model).append("; corpus: ").append(products).append(" products, ")
                 .append(faqs).append(" FAQ, ").append(policyCorpus.chunks().size()).append(" policy chunks; ")
-                .append(questions.size()).append(" questions\n\n");
-        report.append("| mode | recall@").append(RECALL_K).append(" | MRR@").append(MRR_DEPTH)
-                .append(" | questions with no relevant source in top ").append(RECALL_K).append(" |\n|---|---|---|---|\n");
-        StringBuilder detail = new StringBuilder("\nPer question (top ").append(RECALL_K).append("):\n");
+                .append(questions.size()).append(" questions (");
+        for (String type : types) {
+            report.append(type).append(' ').append(questions.stream().filter(q -> q.type().equals(type)).count()).append(' ');
+        }
+        report.append(")\n\nrecall@").append(RECALL_K).append(" / MRR@").append(MRR_DEPTH)
+                .append(". Configured hybrid: ").append(retrievalService.hybridSettings()).append("\n\n");
+        report.append("| variant | all recall | all MRR |");
+        types.forEach(type -> report.append(' ').append(type).append(" recall | ").append(type).append(" MRR |"));
+        report.append(" misses (no relevant source in top ").append(RECALL_K).append(") |\n|---|---|---|");
+        types.forEach(type -> report.append("---|---|"));
+        report.append("---|\n");
 
-        for (RetrievalMode mode : RetrievalMode.values()) {
-            double recallSum = 0;
-            double reciprocalRankSum = 0;
-            List<String> misses = new ArrayList<>();
+        StringBuilder detail = new StringBuilder("\nPer question (top ").append(RECALL_K).append("):\n");
+        for (Variant variant : variants()) {
+            List<Score> scores = new ArrayList<>();
             for (Question question : questions) {
-                List<String> ranked = retrievalService.search(question.text(), MRR_DEPTH, mode).stream()
-                        .map(RetrievalEvaluationTest::key).toList();
-                List<String> top = ranked.subList(0, Math.min(RECALL_K, ranked.size()));
-                long found = question.expected().stream().filter(top::contains).count();
-                recallSum += (double) found / question.expected().size();
-                for (int rank = 0; rank < ranked.size(); rank++) {
-                    if (question.expected().contains(ranked.get(rank))) {
-                        reciprocalRankSum += 1.0 / (rank + 1);
-                        break;
-                    }
+                List<String> ranked = retrievalService.search(question.text(), MRR_DEPTH, variant.mode(), variant.settings())
+                        .stream().map(RetrievalEvaluationTest::key).toList();
+                scores.add(score(question, ranked));
+                if (variant.detailed()) {
+                    detail.append(String.format(Locale.ROOT, "- %s %-22s %s -> %s%n", question.id(), variant.name(),
+                            question.expected(), ranked.subList(0, Math.min(RECALL_K, ranked.size()))));
                 }
-                if (found == 0) {
-                    misses.add(question.id());
-                }
-                detail.append(String.format(Locale.ROOT, "- %s %-6s %s -> %s%n",
-                        question.id(), mode.name().toLowerCase(Locale.ROOT), question.expected(), top));
             }
-            report.append(String.format(Locale.ROOT, "| %s | %.3f | %.3f | %s |%n", mode.name().toLowerCase(Locale.ROOT),
-                    recallSum / questions.size(), reciprocalRankSum / questions.size(),
-                    misses.isEmpty() ? "-" : String.join(", ", misses)));
+            report.append("| ").append(variant.name()).append(" | ").append(summary(scores, null));
+            types.forEach(type -> report.append(' ').append(summary(scores, type)));
+            List<String> misses = scores.stream().filter(score -> score.recall() == 0).map(score -> score.question().id()).toList();
+            report.append(' ').append(misses.isEmpty() ? "-" : String.join(", ", misses)).append(" |\n");
         }
 
         String output = report.append(detail).toString();
         System.out.println("\n=== RAG retrieval evaluation ===\n" + output);
         Files.writeString(Path.of("target", "rag-eval-report.md"), output, StandardCharsets.UTF_8);
+    }
+
+    /**
+     * Pure vector, pure BM25, and a small fixed grid of hybrid settings (candidate depth 5/10/20, RRF k 10/60, BM25
+     * weight 1.0/0.5). The grid is fixed up front so the choice is not tuned per question.
+     */
+    private static List<Variant> variants() {
+        List<Variant> variants = new ArrayList<>();
+        variants.add(new Variant("vector", RetrievalMode.VECTOR, HybridSettings.DESIGN_DEFAULT, true));
+        variants.add(new Variant("bm25", RetrievalMode.BM25, HybridSettings.DESIGN_DEFAULT, true));
+        for (int candidates : new int[]{20, 10, 5}) {
+            for (int k : new int[]{60, 10}) {
+                for (double weight : new double[]{1.0, 0.5}) {
+                    HybridSettings settings = new HybridSettings(candidates, k, weight);
+                    boolean design = settings.equals(HybridSettings.DESIGN_DEFAULT);
+                    variants.add(new Variant(String.format(Locale.ROOT, "hybrid c%d k%d w%.1f", candidates, k, weight),
+                            RetrievalMode.HYBRID, settings, design));
+                }
+            }
+        }
+        return variants;
+    }
+
+    private static Score score(Question question, List<String> ranked) {
+        List<String> top = ranked.subList(0, Math.min(RECALL_K, ranked.size()));
+        long found = question.expected().stream().filter(top::contains).count();
+        double reciprocalRank = 0;
+        for (int rank = 0; rank < ranked.size(); rank++) {
+            if (question.expected().contains(ranked.get(rank))) {
+                reciprocalRank = 1.0 / (rank + 1);
+                break;
+            }
+        }
+        return new Score(question, (double) found / question.expected().size(), reciprocalRank);
+    }
+
+    /** "recall | MRR |" over all scores ({@code type == null}) or one question type. */
+    private static String summary(List<Score> scores, String type) {
+        List<Score> selected = scores.stream().filter(score -> type == null || score.question().type().equals(type)).toList();
+        double recall = selected.stream().mapToDouble(Score::recall).average().orElse(0);
+        double mrr = selected.stream().mapToDouble(Score::reciprocalRank).average().orElse(0);
+        return String.format(Locale.ROOT, "%.3f | %.3f |", recall, mrr);
     }
 
     private static String key(SearchResult result) {
@@ -123,7 +166,9 @@ class RetrievalEvaluationTest extends AbstractMySqlIntegrationTest {
             for (JsonNode node : root.get("questions")) {
                 List<String> expected = new ArrayList<>();
                 node.get("expected").forEach(value -> expected.add(value.asText()));
-                Question question = new Question(node.get("id").asText(), node.get("question").asText(), expected);
+                Question question = new Question(node.get("id").asText(), node.get("type").asText(),
+                        node.get("question").asText(), expected);
+                assertThat(question.type()).as("type of %s", question.id()).isIn("semantic", "keyword");
                 assertThat(ids.add(question.id())).as("duplicate id %s", question.id()).isTrue();
                 assertThat(expected).as("expected sources of %s", question.id()).isNotEmpty();
                 questions.add(question);
@@ -132,6 +177,12 @@ class RetrievalEvaluationTest extends AbstractMySqlIntegrationTest {
         }
     }
 
-    private record Question(String id, String text, List<String> expected) {
+    private record Question(String id, String type, String text, List<String> expected) {
+    }
+
+    private record Variant(String name, RetrievalMode mode, HybridSettings settings, boolean detailed) {
+    }
+
+    private record Score(Question question, double recall, double reciprocalRank) {
     }
 }

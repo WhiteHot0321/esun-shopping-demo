@@ -4,6 +4,7 @@ import com.esun.shop.model.DocEmbedding;
 import com.esun.shop.repository.DocEmbeddingRepository;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
@@ -16,12 +17,13 @@ import java.util.concurrent.atomic.AtomicReference;
 
 /**
  * Retrieval for the support assistant (task 090 R1). Keeps every {@code doc_embedding} row in memory and answers a
- * question with one of three modes ({@code llm.rag.mode}):
+ * question with one of three modes ({@code llm.rag.mode}). The task 090 evaluation chose {@code vector} as the default:
+ * on the sample corpus even the best tuned hybrid matched its recall@4 but not its MRR.
  * <ul>
- *   <li>{@code vector} - cosine similarity between the question's embedding and each row's embedding;</li>
+ *   <li>{@code vector} (default) - cosine similarity between the question's embedding and each row's embedding;</li>
  *   <li>{@code bm25} - keyword scoring over the rows' text ({@link Bm25Index}, CJK bigrams);</li>
- *   <li>{@code hybrid} (default) - the top {@value #CANDIDATES_PER_RETRIEVER} of each, fused with
- *       {@link ReciprocalRankFusion}.</li>
+ *   <li>{@code hybrid} - the top results of each, fused with {@link ReciprocalRankFusion}; candidate
+ *       depth, RRF k and the BM25 weight come from {@link HybridSettings} ({@code llm.rag.hybrid.*}).</li>
  * </ul>
  *
  * <p>Embedding-model guard: a vector is only comparable with vectors from the same model. Rows whose
@@ -35,19 +37,33 @@ import java.util.concurrent.atomic.AtomicReference;
  */
 @Service
 public class RetrievalService {
-    static final int CANDIDATES_PER_RETRIEVER = 20;
     private static final Logger log = LoggerFactory.getLogger(RetrievalService.class);
 
     private final DocEmbeddingRepository docEmbeddingRepository;
     private final LlmClient llmClient;
     private final RetrievalMode defaultMode;
+    private final HybridSettings hybridSettings;
     private final AtomicReference<Snapshot> snapshot = new AtomicReference<>(Snapshot.EMPTY);
 
+    @Autowired
     public RetrievalService(DocEmbeddingRepository docEmbeddingRepository, LlmClient llmClient,
-                            @Value("${llm.rag.mode:hybrid}") String mode) {
+                            @Value("${llm.rag.mode:vector}") String mode,
+                            @Value("${llm.rag.hybrid.candidates:5}") int candidates,
+                            @Value("${llm.rag.hybrid.rrf-k:60}") int rrfK,
+                            @Value("${llm.rag.hybrid.bm25-weight:0.5}") double bm25Weight) {
+        this(docEmbeddingRepository, llmClient, mode, new HybridSettings(candidates, rrfK, bm25Weight));
+    }
+
+    RetrievalService(DocEmbeddingRepository docEmbeddingRepository, LlmClient llmClient, String mode,
+                     HybridSettings hybridSettings) {
         this.docEmbeddingRepository = docEmbeddingRepository;
         this.llmClient = llmClient;
         this.defaultMode = RetrievalMode.parse(mode);
+        this.hybridSettings = hybridSettings;
+    }
+
+    public HybridSettings hybridSettings() {
+        return hybridSettings;
     }
 
     public RetrievalMode defaultMode() {
@@ -77,17 +93,22 @@ public class RetrievalService {
     }
 
     public List<SearchResult> search(String query, int topK, RetrievalMode mode) {
+        return search(query, topK, mode, hybridSettings);
+    }
+
+    /** Like {@link #search(String, int, RetrievalMode)} with explicit hybrid settings; used by the offline evaluation. */
+    public List<SearchResult> search(String query, int topK, RetrievalMode mode, HybridSettings settings) {
         Snapshot current = snapshot.get();
         return switch (mode) {
             case VECTOR -> vectorSearch(current, query, topK);
             case BM25 -> keywordSearch(current, query, topK);
-            case HYBRID -> hybridSearch(current, query, topK);
+            case HYBRID -> hybridSearch(current, query, topK, settings);
         };
     }
 
-    private List<SearchResult> hybridSearch(Snapshot current, String query, int topK) {
-        List<SearchResult> vector = vectorSearch(current, query, CANDIDATES_PER_RETRIEVER);
-        List<SearchResult> keyword = keywordSearch(current, query, CANDIDATES_PER_RETRIEVER);
+    private List<SearchResult> hybridSearch(Snapshot current, String query, int topK, HybridSettings settings) {
+        List<SearchResult> vector = vectorSearch(current, query, settings.candidates());
+        List<SearchResult> keyword = keywordSearch(current, query, settings.candidates());
         Map<String, SearchResult> byKey = new HashMap<>();
         for (SearchResult result : keyword) {
             byKey.putIfAbsent(key(result), result);
@@ -97,7 +118,8 @@ public class RetrievalService {
         }
         return ReciprocalRankFusion.fuse(List.of(
                         vector.stream().map(RetrievalService::key).toList(),
-                        keyword.stream().map(RetrievalService::key).toList()), ReciprocalRankFusion.DEFAULT_K)
+                        keyword.stream().map(RetrievalService::key).toList()),
+                        List.of(1.0, settings.bm25Weight()), settings.rrfK())
                 .stream()
                 .limit(topK)
                 .map(fused -> byKey.get(fused.key()).withScore(fused.score()))

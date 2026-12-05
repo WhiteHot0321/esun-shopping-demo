@@ -100,6 +100,39 @@ class RetrievalServiceTest {
     }
 
     @Test
+    void hybridSettingsControlCandidateDepthAndBm25Weight() {
+        givenRows(
+                row("product", "P001", "按摩椅", new float[]{1, 0}, MODEL),        // vector #1, no keyword match
+                row("faq", "1", "退款需要多久 退款", new float[]{0.7f, 0.7f}, MODEL), // vector #2, keyword #1
+                row("faq", "2", "付款方式", new float[]{0, 1}, MODEL));             // vector #3, no keyword match
+        RetrievalService service = service("hybrid");
+        when(llmClient.embed(anyString())).thenReturn(new float[]{1, 0});
+
+        // One candidate each: vector contributes only P001, BM25 only faq 1; equal weights tie and vector comes first.
+        assertThat(service.search("退款", 2, RetrievalMode.HYBRID, new HybridSettings(1, 60, 1.0)))
+                .extracting(SearchResult::sourceId).containsExactly("P001", "1");
+        // Half-weight BM25 with k = 0: faq 1 gets 1/2 (vector #2) + 0.5/1 (BM25 #1) = 1.0, P001 gets 1/1 = 1.0;
+        // the tie goes to the better single rank, which both have (1), then to the vector list.
+        List<SearchResult> weighted = service.search("退款", 3, RetrievalMode.HYBRID, new HybridSettings(20, 0, 0.5));
+        assertThat(weighted).extracting(SearchResult::sourceId).containsExactly("P001", "1", "2");
+        assertThat(weighted.get(1).score()).isCloseTo(1.0, within(1e-12));
+        // BM25 weight 0 reduces hybrid to the vector order.
+        assertThat(service.search("退款", 3, RetrievalMode.HYBRID, new HybridSettings(20, 60, 0.0)))
+                .extracting(SearchResult::sourceId).containsExactly("P001", "1", "2");
+    }
+
+    @Test
+    void springConstructorBuildsSettingsAndRejectsInvalidOnes() {
+        RetrievalService service = new RetrievalService(repository, llmClient, "hybrid", 10, 30, 0.5);
+
+        assertThat(service.hybridSettings()).isEqualTo(new HybridSettings(10, 30, 0.5));
+        assertThatThrownBy(() -> new HybridSettings(0, 60, 1.0)).hasMessageContaining("candidates");
+        assertThatThrownBy(() -> new HybridSettings(20, -1, 1.0)).hasMessageContaining("rrf-k");
+        assertThatThrownBy(() -> new HybridSettings(20, 60, -0.1)).hasMessageContaining("bm25-weight");
+        assertThatThrownBy(() -> new HybridSettings(20, 60, Double.NaN)).hasMessageContaining("bm25-weight");
+    }
+
+    @Test
     void explicitModeOverridesTheConfiguredDefault() {
         givenRows(row("faq", "1", "退款需要多久", new float[]{1, 0}, MODEL));
         RetrievalService service = service("hybrid");
@@ -111,21 +144,21 @@ class RetrievalServiceTest {
 
     @Test
     void searchBeforeAnyReloadReturnsNothing() {
-        RetrievalService service = new RetrievalService(repository, llmClient, "bm25");
+        RetrievalService service = new RetrievalService(repository, llmClient, "bm25", HybridSettings.DESIGN_DEFAULT);
 
         assertThat(service.search("退款", 4)).isEmpty();
     }
 
     @Test
     void invalidModeFailsFast() {
-        assertThatThrownBy(() -> new RetrievalService(repository, llmClient, "semantic"))
+        assertThatThrownBy(() -> new RetrievalService(repository, llmClient, "semantic", HybridSettings.DESIGN_DEFAULT))
                 .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("hybrid, vector or bm25");
         assertThat(RetrievalMode.parse(" Vector ")).isEqualTo(RetrievalMode.VECTOR);
     }
 
     private RetrievalService service(String mode) {
         when(llmClient.embedModel()).thenReturn(MODEL);
-        RetrievalService service = new RetrievalService(repository, llmClient, mode);
+        RetrievalService service = new RetrievalService(repository, llmClient, mode, HybridSettings.DESIGN_DEFAULT);
         service.reload();
         return service;
     }

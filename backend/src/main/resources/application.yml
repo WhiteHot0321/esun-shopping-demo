@@ -123,5 +123,11 @@ llm:
     chat-model: claude-sonnet-5
   rag:
     top-k: ${RAG_TOP_K:4}
-    # hybrid (BM25 + vector, reciprocal rank fusion) | vector | bm25. See docs/tasks/090 for the evaluation.
-    mode: ${RAG_MODE:hybrid}
+    # vector (default) | hybrid (BM25 + vector, reciprocal rank fusion) | bm25. vector is the default because on the
+    # task 090 evaluation (30 questions) even the best tuned hybrid did not beat it on MRR; see docs/tasks/090.
+    mode: ${RAG_MODE:vector}
+    hybrid:
+      # Best variant of the task 090 grid: 5 candidates per retriever, BM25 at half weight (k 60 and 10 scored the same).
+      candidates: ${RAG_HYBRID_CANDIDATES:5}
+      rrf-k: ${RAG_HYBRID_RRF_K:60}
+      bm25-weight: ${RAG_HYBRID_BM25_WEIGHT:0.5}

@@ -5,6 +5,7 @@ import org.junit.jupiter.api.Test;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.within;
 
 class ReciprocalRankFusionTest {
@@ -34,6 +35,21 @@ class ReciprocalRankFusionTest {
                 List.of(List.of("v1"), List.of("k1")), 60);
 
         assertThat(fused).extracting(ReciprocalRankFusion.Fused::key).containsExactly("v1", "k1");
+    }
+
+    @Test
+    void weightsScaleEachListsContribution() {
+        List<ReciprocalRankFusion.Fused<String>> fused = ReciprocalRankFusion.fuse(
+                List.of(List.of("v1", "v2"), List.of("k1")), List.of(1.0, 0.5), 60);
+
+        assertThat(fused).extracting(ReciprocalRankFusion.Fused::key).containsExactly("v1", "v2", "k1");
+        assertThat(fused.get(2).score()).isCloseTo(0.5 / 61, within(1e-12));
+    }
+
+    @Test
+    void weightCountMustMatchRankingCount() {
+        assertThatThrownBy(() -> ReciprocalRankFusion.fuse(List.of(List.of("a")), List.of(1.0, 1.0), 60))
+                .isInstanceOf(IllegalArgumentException.class);
     }
 
     @Test
