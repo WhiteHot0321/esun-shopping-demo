@@ -8,3 +8,8 @@ jwt:
   secret: test-only-jwt-secret-0123456789-abcdefghijklmnop
 payment:
   callback-secret: test-only-payment-callback-secret-0123456789
+# Integration tests must not depend on whether a developer happens to run Ollama locally: skip the startup
+# embedding pass (the local-only RetrievalEvaluationTest turns it back on).
+llm:
+  indexing:
+    enabled: false
