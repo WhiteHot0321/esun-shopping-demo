@@ -69,10 +69,10 @@ esun-shopping/
 | 層 | 技術 |
 |---|---|
 | Frontend | Vue 3、Vite、Axios、Vitest |
-| Backend | Java 17、Spring Boot 3.5、Spring JDBC、Bean Validation、自訂 JWT filter（jjwt）+ spring-security-crypto（BCrypt） |
+| Backend | Java 17、Spring Boot 4.1、Spring JDBC、Bean Validation、自訂 JWT filter（jjwt）+ spring-security-crypto（BCrypt） |
 | Database | MySQL 8（Stored Procedure、Flyway） |
 | Cache / AI | Redis（庫存預扣，可選）、Ollama（AI 客服，可選） |
-| 測試 | JUnit 5、Mockito、Testcontainers（真實 MySQL / Redis）、JaCoCo、k6 |
+| 測試 | JUnit 6、Mockito、Testcontainers（真實 MySQL / Redis）、JaCoCo、k6 |
 | 營運 | Docker Compose、Caddy、GitHub Actions、Trivy、Prometheus、Grafana |
 
 ---

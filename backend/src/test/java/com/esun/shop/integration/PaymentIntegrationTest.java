@@ -2,12 +2,12 @@ package com.esun.shop.integration;
 
 import com.esun.shop.model.PaymentResult;
 import com.esun.shop.service.HmacPaymentGateway;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import io.micrometer.core.instrument.MeterRegistry;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.http.MediaType;
@@ -162,6 +162,26 @@ class PaymentIntegrationTest extends AbstractMySqlIntegrationTest {
 
         assertThat(paymentStatus(tradeNo)).isEqualTo("INITIATED");
         assertThat(payStatusColumn(f.orderId)).isZero();
+    }
+
+    // Task 088 (088-JSON-03): Jackson 3 defaults FAIL_ON_TRAILING_TOKENS to true. A validly signed body followed by
+    // extra JSON used to be read up to the first object (and then verified) on Boot 3.5; it is now refused while the
+    // body is being read. Owner decision: keep the strict behaviour and pin it here.
+    @Test
+    void validlySignedCallbackWithTrailingJsonIsRejectedAndChangesNothing() throws Exception {
+        Fixture f = fixture(1, 100);
+        String tradeNo = startPayment(f);
+        String body = signedBody(tradeNo, "100.00", PaymentResult.SUCCESS, "REF-TRAILING");
+
+        mvc.perform(post("/api/payments/callback").contentType(MediaType.APPLICATION_JSON).content(body + " {}"))
+                .andExpect(status().isBadRequest());
+
+        assertThat(paymentStatus(tradeNo)).isEqualTo("INITIATED");
+        assertThat(payStatusColumn(f.orderId)).isZero();
+        // The same body without the trailing token is accepted, so the 400 above is caused by the extra token only.
+        mvc.perform(post("/api/payments/callback").contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.outcome").value("SUCCEEDED"));
+        assertThat(payStatusColumn(f.orderId)).isEqualTo(1);
     }
 
     @Test
