@@ -17,6 +17,9 @@ FROM caddy:2-alpine
 # Apply Alpine's published security fixes on top of the caddy:2-alpine base (so far brotli-libs CVE-2026-111497 and
 # curl/libcurl CVE-2026-92392): the CI Trivy gate fails on any fixable HIGH/CRITICAL finding, and the upstream image
 # lags behind Alpine's package repository. Remove once the base image is rebuilt and the gate passes without it.
+# Changing this value (CI passes the run id) re-runs the upgrade below; without it a cached layer can ship packages
+# that Alpine has since fixed (the Trivy gate then fails on advisories published after the layer was cached).
+ARG PACKAGES_REFRESH=manual
 RUN apk upgrade --no-cache
 COPY --from=build /app/dist /usr/share/caddy
 COPY Caddyfile /etc/caddy/Caddyfile
