@@ -29,4 +29,9 @@ public class ClaudeLlmClient implements LlmClient {
     public float[] embed(String text) {
         throw new UnsupportedOperationException("Claude embeddings not yet implemented");
     }
+
+    @Override
+    public String embedModel() {
+        return "claude:none";
+    }
 }

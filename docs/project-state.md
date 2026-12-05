@@ -3,6 +3,23 @@
 Updated: 2026-11-16 (Phase 3.3 closeout PRs #17-#24 merged into advanced-v2; Phase 3.3 still not complete); Phase 4.#3 M0 merged via PR #14
 Baseline: advanced-v2 @ becec89 (merge of PR #14)
 
+## Support RAG R1: hybrid retrieval + policies + embedding-model guard — 2026-12-05 (branch `claude/rag-r1-hybrid-retrieval-2075a2`, PR #37, task 090; not merged, owner merges)
+
+Policy Markdown (`backend/src/main/resources/support/policies/*.md`, sample content from the FAQ) becomes a third retrieval source
+`policy`; Flyway `V3` + legacy `DB/17_rag_policy_source.sql` (additive) add the ENUM value and `doc_embedding.embed_model`. Fixed the
+latent defect where `cosineSimilarity` compared vectors of different models/dimensions over `min(a, b)` components: rows of another
+model are re-embedded at startup and left out of vector search meanwhile, mismatched dimensions are never compared.
+`VectorSearchService` → `RetrievalService` with in-process BM25 (CJK bigrams, k1 1.2, b 0.75) and weighted RRF
+(`llm.rag.hybrid.candidates` / `rrf-k` / `bm25-weight`). Defaults are now `qwen3:8b` (`think: false`) + `bge-m3`. Test config disables
+the startup indexer so the suite does not depend on a local Ollama. `mvn test`: before 338 tests / 0 failures; after 384 tests / 0 failures / 1 skipped (local-only eval).
+Offline eval on real Ollama (30 questions: 20 semantic + 10 keyword, 29 docs; owner decision C = add keyword questions and tune):
+**vector recall@4 0.989, MRR@10 1.000**; bm25 0.739 / 0.753; hybrid as designed (top 20, k 60, equal weights) 0.872 / 0.869; best tuned
+hybrid of a fixed 12-variant grid (top 5, k 60, BM25 weight 0.5) 0.989 / 0.983. By the owner's rule (hybrid must match vector on
+recall and MRR) **the default `llm.rag.mode` is `vector`**; hybrid (tuned knobs as defaults) and bm25 stay selectable. bge-m3 already
+scores 1.000 on the keyword questions, so BM25 has nothing to add on this corpus; re-evaluate when the corpus grows. Tables in task 090.
+**Existing dev databases** (named volume already initialised) must run `DB/17_rag_policy_source.sql` once by hand; until then
+indexing is skipped with a warning (missing `embed_model` column) and the assistant answers without retrieved context.
+
 ## Stale Docker layer cache broke the image gate — 2026-12-05 (branch `fix/ci-stale-package-cache`)
 
 The advanced-v2 run after merging PR #27 failed `docker-build` on the frontend image: 7 fixable HIGH findings in Alpine packages (busybox/ssl_client CVE-2026-140044, libcrypto3/libssl3 CVE-2026-107494 and CVE-2026-124709) published after 2026-11-30. The Dockerfile already runs `apk upgrade`, but the CI log shows that layer as `CACHED` (`cache-from: type=gha`), so the upgrade never re-ran and Alpine's fixed versions (busybox 1.37.0-r32, openssl 3.5.10-r0, available on a fresh `apk upgrade`) were not picked up. Fix: both Dockerfiles declare `ARG PACKAGES_REFRESH` before their package layer and all four CI build steps pass `PACKAGES_REFRESH=${{ github.run_id }}`, so that layer is rebuilt on every run. Verified locally: a build with a new value has the fixed versions and Trivy 0.74.0 (same flags and `.trivyignore.yaml` as CI) reports 0 findings for the OS packages and for `usr/bin/caddy`; actionlint clean. Not yet confirmed on GitHub Actions.

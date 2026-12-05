@@ -8,6 +8,7 @@ public class DocEmbedding {
     private String sourceId;
     private String content;
     private float[] embedding;
+    private String embedModel;
     private LocalDateTime updatedAt;
 
     public Long getId() {
@@ -48,6 +49,15 @@ public class DocEmbedding {
 
     public void setEmbedding(float[] embedding) {
         this.embedding = embedding;
+    }
+
+    /** The embedding model that produced {@link #getEmbedding()}; null for rows written before task 090 R1. */
+    public String getEmbedModel() {
+        return embedModel;
+    }
+
+    public void setEmbedModel(String embedModel) {
+        this.embedModel = embedModel;
     }
 
     public LocalDateTime getUpdatedAt() {

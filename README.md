@@ -430,14 +430,20 @@ backend/DB/02_data.sql
 ```bash
 docker compose up -d ollama   # 或本機安裝：ollama serve
 
-docker exec esun-ollama ollama pull llama3.1
-docker exec esun-ollama ollama pull nomic-embed-text
+docker exec esun-ollama ollama pull qwen3:8b
+docker exec esun-ollama ollama pull bge-m3
 
 # 確認模型已就緒
 curl -s http://localhost:11434/api/tags
 ```
 
-後端啟動時（`EmbeddingIndexRunner`）會自動掃描 `product` 與 `faq` 資料表，為尚未建立、或來源資料已更新的項目呼叫 embedding API 並寫入 `doc_embedding` 表；若 Ollama 尚未啟動，索引會略過並記錄警告，不影響其餘功能正常啟動。
+預設模型：對話 `qwen3:8b`（請求帶 `think: false` 關閉思考以降低延遲）、embedding `bge-m3`（多語、1024 維）。可用 `OLLAMA_CHAT_MODEL` / `OLLAMA_EMBED_MODEL` 覆寫。
+
+後端啟動時（`EmbeddingIndexRunner`）會掃描 `product`、`faq` 資料表與政策文件 `backend/src/main/resources/support/policies/*.md`（依 `##` 切段，內容為依 FAQ 改寫的範例），為尚未建立、內容或來源資料已更新、或由不同 embedding 模型產生的項目呼叫 embedding API 並寫入 `doc_embedding` 表（每列記錄 `embed_model`）；若 Ollama 尚未啟動，索引會略過並記錄警告，不影響其餘功能正常啟動。
+
+檢索模式 `RAG_MODE`（`llm.rag.mode`）：`vector`（預設）、`hybrid`（BM25 關鍵字 + 向量，以 Reciprocal Rank Fusion 融合；`RAG_HYBRID_CANDIDATES` / `RAG_HYBRID_RRF_K` / `RAG_HYBRID_BM25_WEIGHT` 預設 5 / 60 / 0.5）、`bm25`；取前 `RAG_TOP_K`（預設 4）筆。不同模型產生的向量不會互相比較。預設選 `vector` 是因為在 30 題離線評估中，調整後最好的 hybrid 也只追平 vector 的 recall@4、MRR 仍較低；評估表見 `docs/tasks/090-rag-support-hybrid-and-order-tools.md`。
+
+> 既有的開發資料庫（已建立的 `esun-shopping_dev-mysql-data` volume）不會重跑 initdb，需手動套用一次 `backend/DB/17_rag_policy_source.sql`（可重複執行）；Flyway 環境由 `V3__rag_policy_source.sql` 自動套用。
 
 ### API 範例
 
@@ -459,6 +465,8 @@ POST /api/support/ask
   }
 }
 ```
+
+`sources[].similarity` 沿用舊欄位名稱，內容是目前檢索模式的分數（vector 為餘弦相似度、hybrid 為 RRF 分數、bm25 為 BM25 分數），只用於同一次回答內排序。
 
 錯誤情境：問題為空或超過 500 字 → 400；Ollama 無法連線或逾時 → 503；切換為 Claude 但尚未實作 → 501。
 

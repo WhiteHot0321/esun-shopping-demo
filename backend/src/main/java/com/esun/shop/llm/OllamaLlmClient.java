@@ -48,7 +48,10 @@ public class OllamaLlmClient implements LlmClient {
                         Map.of("role", "system", "content", systemPrompt),
                         Map.of("role", "user", "content", userPrompt)
                 ),
-                "stream", false
+                "stream", false,
+                // Reasoning models such as qwen3 otherwise spend seconds "thinking" before answering (task 090);
+                // Ollama ignores the flag for models without a thinking mode.
+                "think", false
         );
         try {
             Map<String, Object> response = restClient.post()
@@ -68,6 +71,11 @@ public class OllamaLlmClient implements LlmClient {
         } catch (RestClientException ex) {
             throw new OllamaUnavailableException("Ollama 服務發生錯誤", ex);
         }
+    }
+
+    @Override
+    public String embedModel() {
+        return embedModel;
     }
 
     @Override

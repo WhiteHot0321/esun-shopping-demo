@@ -69,8 +69,8 @@ services:
     security_opt: ["no-new-privileges:true"]
     restart: unless-stopped
     # Pull the configured models once after first boot (not automated here):
-    #   docker compose -f docker-compose.prod.yml exec ollama ollama pull llama3.1
-    #   docker compose -f docker-compose.prod.yml exec ollama ollama pull nomic-embed-text
+    #   docker compose -f docker-compose.prod.yml exec ollama ollama pull qwen3:8b
+    #   docker compose -f docker-compose.prod.yml exec ollama ollama pull bge-m3
 
   # One-shot schema migration as root (Flyway CLI, same versioned SQL the application ships). The long-running backend
   # below connects as the data-only `esun_app` user and never holds DDL credentials.
@@ -117,8 +117,8 @@ services:
       FLYWAY_ENABLED: "false"
       LLM_PROVIDER: ollama
       OLLAMA_BASE_URL: http://ollama:11434
-      OLLAMA_CHAT_MODEL: ${OLLAMA_CHAT_MODEL:-llama3.1}
-      OLLAMA_EMBED_MODEL: ${OLLAMA_EMBED_MODEL:-nomic-embed-text}
+      OLLAMA_CHAT_MODEL: ${OLLAMA_CHAT_MODEL:-qwen3:8b}
+      OLLAMA_EMBED_MODEL: ${OLLAMA_EMBED_MODEL:-bge-m3}
     volumes:
       - product-images:/app/uploads
     networks: [edge, data]
