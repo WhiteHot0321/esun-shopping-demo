@@ -60,8 +60,8 @@ public class ExternalDependenciesHealthConfiguration {
     HealthIndicator ollamaHealthIndicator(
             @Value("${llm.provider:ollama}") String provider,
             @Value("${llm.ollama.base-url:http://localhost:11434}") String baseUrl,
-            @Value("${llm.ollama.chat-model:llama3.1}") String chatModel,
-            @Value("${llm.ollama.embed-model:nomic-embed-text}") String embedModel,
+            @Value("${llm.ollama.chat-model:qwen3:8b}") String chatModel,
+            @Value("${llm.ollama.embed-model:bge-m3}") String embedModel,
             @Value("${management.health.dependencies.timeout-ms:500}") int timeoutMs) {
         if (!"ollama".equalsIgnoreCase(provider)) {
             return () -> Health.up().withDetail("mode", "NOT_SELECTED").build();
