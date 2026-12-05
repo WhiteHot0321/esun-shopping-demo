@@ -457,7 +457,7 @@ inspector 自述限制：靜態審查；讀不到 Trivy 原始輸出、Flyway �
 |---|---|
 | `JacksonReadConstraintsTest`、`ProdJsonLoggingTest` | 各 1/1；兩者紅燈證明如上表 |
 | `mvn -B clean test`（不跳 JaCoCo） | **389 tests／0 fail／0 error／1 skip**（`RetrievalEvaluationTest`），`All coverage checks have been met`，6:22（JDK 21.0.10） |
-| PR #28 CI | 本修正 push 後跑完再補記 run id（下一筆 docs commit） |
+| PR #28 CI | GitHub Actions run `47520451868`（head `007bb38`，pull_request）**全綠**：`supply-chain-gate`、`config-validate`、`frontend-build`、`backend-test`（JDK 17，含 coverage gate）、`deploy-script-test`、`docker-build`（backend／frontend 兩個映像 Trivy 掃描皆 success）；`deploy`、`publish-image` 在 PR 上依設計 skip |
 
 ### 第 3 輪
 
