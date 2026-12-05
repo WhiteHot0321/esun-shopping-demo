@@ -5,8 +5,8 @@ import com.esun.shop.dto.OrderView;
 import com.esun.shop.exception.BusinessException;
 import com.esun.shop.llm.ToolCall;
 import com.esun.shop.llm.ToolSpec;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -36,7 +36,7 @@ class SupportOrderToolsTest {
     @Mock
     private OrderStatusService orderStatusService;
 
-    private final ObjectMapper mapper = JsonMapper.builder().findAndAddModules().build();
+    private final ObjectMapper mapper = JsonMapper.builder().build();
     private SupportOrderTools tools;
 
     @BeforeEach
@@ -65,7 +65,7 @@ class SupportOrderToolsTest {
         when(orderStatusService.getMine("O1", ME)).thenReturn(order("O1"));
 
         Map<String, Object> result = mapper.readValue(tools.execute(new ToolCall("get_order_status", args), ME),
-                new com.fasterxml.jackson.core.type.TypeReference<Map<String, Object>>() { });
+                new tools.jackson.core.type.TypeReference<Map<String, Object>>() { });
 
         verify(orderStatusService).getMine("O1", ME);
         assertThat(result.get("found")).isEqualTo(true);

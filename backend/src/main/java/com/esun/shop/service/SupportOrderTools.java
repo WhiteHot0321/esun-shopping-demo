@@ -5,8 +5,8 @@ import com.esun.shop.dto.OrderView;
 import com.esun.shop.exception.BusinessException;
 import com.esun.shop.llm.ToolCall;
 import com.esun.shop.llm.ToolSpec;
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.ObjectMapper;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
 
@@ -82,7 +82,7 @@ public class SupportOrderTools {
         };
         try {
             return objectMapper.writeValueAsString(result);
-        } catch (JsonProcessingException ex) {
+        } catch (JacksonException ex) {
             throw new IllegalStateException("tool result is not serializable", ex);
         }
     }

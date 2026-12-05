@@ -10,8 +10,9 @@ import org.springframework.web.client.ResourceAccessException;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 
 import java.net.SocketTimeoutException;
 import java.util.ArrayList;
@@ -22,7 +23,7 @@ import java.util.Map;
 @Component
 @ConditionalOnProperty(name = "llm.provider", havingValue = "ollama")
 public class OllamaLlmClient implements LlmClient {
-    private static final ObjectMapper JSON = new ObjectMapper();
+    private static final ObjectMapper JSON = JsonMapper.builder().build();
 
     private final RestClient restClient;
     private final String chatModel;
@@ -148,7 +149,7 @@ public class OllamaLlmClient implements LlmClient {
                 if (parsed instanceof Map<?, ?>) {
                     return parseArguments(parsed);
                 }
-            } catch (JsonProcessingException ignored) {
+            } catch (JacksonException ignored) {
                 // fall through: malformed arguments are treated as none
             }
         }
