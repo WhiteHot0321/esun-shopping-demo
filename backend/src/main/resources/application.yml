@@ -25,6 +25,13 @@ spring:
     driver-class-name: com.mysql.cj.jdbc.Driver
   jackson:
     time-zone: Asia/Taipei
+    # Task 088 (Codex 088-JSON-02): Jackson 3 raised the default max JSON string length from 20,000,000 (Jackson 2)
+    # to 100,000,000 chars. Bean Validation (@Size) only runs after the whole string is buffered, and public endpoints
+    # such as POST /api/support/ask accept bodies, so keep the pre-migration ceiling.
+    factory:
+      constraints:
+        read:
+          max-string-length: 20000000
 
 # OpenAPI spec (/v3/api-docs) and Swagger UI (/swagger-ui.html). Public routes (no JWT, see JwtAuthFilter) so a
 # maintainer can open them in a browser; set API_DOCS_ENABLED=false in production to remove the endpoints (404).
