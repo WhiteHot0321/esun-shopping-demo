@@ -3,6 +3,20 @@
 Updated: 2026-11-16 (Phase 3.3 closeout PRs #17-#24 merged into advanced-v2; Phase 3.3 still not complete); Phase 4.#3 M0 merged via PR #14
 Baseline: advanced-v2 @ becec89 (merge of PR #14)
 
+## Support RAG R2: order-status tools + optional auth on `/api/support/ask` — 2026-12-05 (branch `claude/rag-r2-order-tools`, task 090 R2; **critical, awaiting independent Codex review (task 091), not merged**)
+
+`LlmClient.chatWithTools` (Ollama `/api/chat` with `tools`, `think: false`, `role: tool` results). Two read-only tools,
+`get_order_status(order_id)` and `list_my_recent_orders(limit ≤ 5)`, run through `OrderStatusService.getMine/listMine` for the member
+taken from the JWT; model arguments other than `order_id`/`limit` are ignored, foreign and unknown orders return the identical
+not-found result, receiver PII is not given to the model. Tools are offered only to an authenticated caller; at most 2 tool rounds
+(3 calls per round), then one final call without tools. `JwtAuthFilter` validates any `Authorization` header on
+`POST /api/support/ask` with the protected-route rules (401 if invalid, including expired / old `token_version` / disabled member);
+no header stays anonymous and the model is told to ask the user to log in. 10 Testcontainers acceptance tests with a scripted
+tool-calling stub LLM plus unit/slice tests; three mutation checks (model `member_id` trusted, filter bypass, third round) are
+caught. `mvn test`: before 69 classes / 384 tests / 0 failures / 1 skipped; after 72 / 415 / 0 failures / 1 skipped (local-only eval). Manual run on local Ollama (`qwen3:8b`, simulated tool results, informational): the model called the
+right tool with the right arguments for own-order / recent / unknown-order questions, made no tool call for a `member_id=alice…`
+injection prompt and told the anonymous caller to log in. Open: Codex review; R3 (frontend, README, recorded live run).
+
 ## Support RAG R1: hybrid retrieval + policies + embedding-model guard — 2026-12-05 (branch `claude/rag-r1-hybrid-retrieval-2075a2`, PR #37, task 090; not merged, owner merges)
 
 Policy Markdown (`backend/src/main/resources/support/policies/*.md`, sample content from the FAQ) becomes a third retrieval source

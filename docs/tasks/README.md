@@ -100,3 +100,4 @@
 | [086-trivy-expiry-warning.md](086-trivy-expiry-warning.md) | 086 — Warn in CI before a Trivy exception expires |
 | [089-ci-stale-package-cache.md](089-ci-stale-package-cache.md) | 089 — Stale Docker layer cache let fixed Alpine CVEs fail the image gate |
 | [090-rag-support-hybrid-and-order-tools.md](090-rag-support-hybrid-and-order-tools.md) | 090 — Support assistant: hybrid retrieval over policies + order-status tools |
+| [091-rag-r2-order-tools-review-request.md](091-rag-r2-order-tools-review-request.md) | 091 — Review request: support order tools + optional auth on /api/support/ask (090 R2, critical) |
