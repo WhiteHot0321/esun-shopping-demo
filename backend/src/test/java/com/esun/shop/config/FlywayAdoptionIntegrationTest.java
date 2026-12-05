@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.util.List;
+import java.util.stream.Stream;
 import javax.sql.DataSource;
 import org.flywaydb.core.Flyway;
 import org.flywaydb.core.api.FlywayException;
@@ -21,51 +22,29 @@ class FlywayAdoptionIntegrationTest {
     @Container
     static final MySQLContainer<?> EMPTY = mysql();
 
-    // The official mysql image executes this exact legacy initdb chain; no application-side SQL splitting is used.
-    @Container
-    static final MySQLContainer<?> LEGACY = mysql()
-            .withCopyFileToContainer(MountableFile.forHostPath("DB/01_schema.sql"), "/docker-entrypoint-initdb.d/01_schema.sql")
-            .withCopyFileToContainer(MountableFile.forHostPath("DB/02_data.sql"), "/docker-entrypoint-initdb.d/02_data.sql")
-            .withCopyFileToContainer(MountableFile.forHostPath("DB/03_stored_procedures.sql"), "/docker-entrypoint-initdb.d/03_stored_procedures.sql")
-            .withCopyFileToContainer(MountableFile.forHostPath("DB/04_add_order_request.sql"), "/docker-entrypoint-initdb.d/04_add_order_request.sql")
-            .withCopyFileToContainer(MountableFile.forHostPath("DB/04_faq.sql"), "/docker-entrypoint-initdb.d/04_faq.sql")
-            .withCopyFileToContainer(MountableFile.forHostPath("DB/04_member.sql"), "/docker-entrypoint-initdb.d/04_member.sql")
-            .withCopyFileToContainer(MountableFile.forHostPath("DB/05_password_reset_token.sql"), "/docker-entrypoint-initdb.d/05_password_reset_token.sql")
-            .withCopyFileToContainer(MountableFile.forHostPath("DB/06_member_profile.sql"), "/docker-entrypoint-initdb.d/06_member_profile.sql")
-            .withCopyFileToContainer(MountableFile.forHostPath("DB/07_shipping_address.sql"), "/docker-entrypoint-initdb.d/07_shipping_address.sql")
-            .withCopyFileToContainer(MountableFile.forHostPath("DB/08_shopping_cart.sql"), "/docker-entrypoint-initdb.d/08_shopping_cart.sql")
-            .withCopyFileToContainer(MountableFile.forHostPath("DB/09_product_review.sql"), "/docker-entrypoint-initdb.d/09_product_review.sql")
-            .withCopyFileToContainer(MountableFile.forHostPath("DB/10_product_management.sql"), "/docker-entrypoint-initdb.d/10_product_management.sql")
-            .withCopyFileToContainer(MountableFile.forHostPath("DB/11_order_status.sql"), "/docker-entrypoint-initdb.d/11_order_status.sql")
-            .withCopyFileToContainer(MountableFile.forHostPath("DB/12_audit_log.sql"), "/docker-entrypoint-initdb.d/12_audit_log.sql")
-            .withCopyFileToContainer(MountableFile.forHostPath("DB/13_payment.sql"), "/docker-entrypoint-initdb.d/13_payment.sql")
-            .withCopyFileToContainer(MountableFile.forHostPath("DB/14_coupon.sql"), "/docker-entrypoint-initdb.d/14_coupon.sql")
-            .withCopyFileToContainer(MountableFile.forHostPath("DB/15_recommendation.sql"), "/docker-entrypoint-initdb.d/15_recommendation.sql");
+    // The legacy initdb scripts that make up the Flyway V1 baseline. The official mysql image executes this exact
+    // chain; no application-side SQL splitting is used.
+    private static final List<String> V1_LEGACY_SCRIPTS = List.of(
+            "01_schema.sql", "02_data.sql", "03_stored_procedures.sql", "04_add_order_request.sql", "04_faq.sql",
+            "04_member.sql", "05_password_reset_token.sql", "06_member_profile.sql", "07_shipping_address.sql",
+            "08_shopping_cart.sql", "09_product_review.sql", "10_product_management.sql", "11_order_status.sql",
+            "12_audit_log.sql", "13_payment.sql", "14_coupon.sql", "15_recommendation.sql");
 
     @Container
-    static final MySQLContainer<?> INVALID = mysql()
-            .withCopyFileToContainer(MountableFile.forHostPath("DB/01_schema.sql"), "/docker-entrypoint-initdb.d/01_schema.sql")
-            .withCopyFileToContainer(MountableFile.forHostPath("DB/02_data.sql"), "/docker-entrypoint-initdb.d/02_data.sql")
-            .withCopyFileToContainer(MountableFile.forHostPath("DB/03_stored_procedures.sql"), "/docker-entrypoint-initdb.d/03_stored_procedures.sql")
-            .withCopyFileToContainer(MountableFile.forHostPath("DB/04_add_order_request.sql"), "/docker-entrypoint-initdb.d/04_add_order_request.sql")
-            .withCopyFileToContainer(MountableFile.forHostPath("DB/04_faq.sql"), "/docker-entrypoint-initdb.d/04_faq.sql")
-            .withCopyFileToContainer(MountableFile.forHostPath("DB/04_member.sql"), "/docker-entrypoint-initdb.d/04_member.sql")
-            .withCopyFileToContainer(MountableFile.forHostPath("DB/05_password_reset_token.sql"), "/docker-entrypoint-initdb.d/05_password_reset_token.sql")
-            .withCopyFileToContainer(MountableFile.forHostPath("DB/06_member_profile.sql"), "/docker-entrypoint-initdb.d/06_member_profile.sql")
-            .withCopyFileToContainer(MountableFile.forHostPath("DB/07_shipping_address.sql"), "/docker-entrypoint-initdb.d/07_shipping_address.sql")
-            .withCopyFileToContainer(MountableFile.forHostPath("DB/08_shopping_cart.sql"), "/docker-entrypoint-initdb.d/08_shopping_cart.sql")
-            .withCopyFileToContainer(MountableFile.forHostPath("DB/09_product_review.sql"), "/docker-entrypoint-initdb.d/09_product_review.sql")
-            .withCopyFileToContainer(MountableFile.forHostPath("DB/10_product_management.sql"), "/docker-entrypoint-initdb.d/10_product_management.sql")
-            .withCopyFileToContainer(MountableFile.forHostPath("DB/11_order_status.sql"), "/docker-entrypoint-initdb.d/11_order_status.sql")
-            .withCopyFileToContainer(MountableFile.forHostPath("DB/12_audit_log.sql"), "/docker-entrypoint-initdb.d/12_audit_log.sql")
-            .withCopyFileToContainer(MountableFile.forHostPath("DB/13_payment.sql"), "/docker-entrypoint-initdb.d/13_payment.sql")
-            .withCopyFileToContainer(MountableFile.forHostPath("DB/14_coupon.sql"), "/docker-entrypoint-initdb.d/14_coupon.sql")
-            .withCopyFileToContainer(MountableFile.forHostPath("DB/15_recommendation.sql"), "/docker-entrypoint-initdb.d/15_recommendation.sql");
+    static final MySQLContainer<?> LEGACY = legacyChain(V1_LEGACY_SCRIPTS);
+
+    @Container
+    static final MySQLContainer<?> INVALID = legacyChain(V1_LEGACY_SCRIPTS);
+
+    // The whole legacy chain, including the scripts that mirror Flyway V2/V3, as a fresh dev database gets it.
+    @Container
+    static final MySQLContainer<?> FULL_LEGACY = legacyChain(Stream.concat(V1_LEGACY_SCRIPTS.stream(),
+            Stream.of("16_member_admin.sql", "17_rag_policy_source.sql")).toList());
 
     @Test
     void migratesEmptySchemaAndAdoptsOnlyExactLegacyStructureWithoutChangingData() {
         Flyway emptyFlyway = flyway(dataSource(EMPTY));
-        assertThat(emptyFlyway.migrate().migrationsExecuted).isEqualTo(2);
+        assertThat(emptyFlyway.migrate().migrationsExecuted).isEqualTo(3);
         assertThat(emptyFlyway.migrate().migrationsExecuted).isZero();
         JdbcTemplate emptyJdbc = jdbc(EMPTY);
         assertThat(routineCount(emptyJdbc)).isEqualTo(3);
@@ -118,9 +97,27 @@ class FlywayAdoptionIntegrationTest {
         assertThat(legacyJdbc.queryForObject("SELECT quantity FROM product WHERE product_id = 'P001'", Integer.class)).isEqualTo(5);
         assertThat(legacyJdbc.queryForObject("SELECT COUNT(*) FROM flyway_schema_history WHERE success = 1 AND version = '1'", Integer.class)).isEqualTo(1);
         assertThat(legacyJdbc.queryForObject("SELECT COUNT(*) FROM flyway_schema_history WHERE success = 1 AND version = '2'", Integer.class)).isEqualTo(1);
+        assertThat(legacyJdbc.queryForObject("SELECT COUNT(*) FROM flyway_schema_history WHERE success = 1 AND version = '3'", Integer.class)).isEqualTo(1);
         assertThat(legacyFlyway.migrate().migrationsExecuted).isZero();
         assertThat(memberAdminColumnSignature(legacyJdbc)).isEqualTo(memberAdminColumnSignature(emptyJdbc));
         assertThat(memberStatusCheckClause(legacyJdbc)).isEqualTo(memberStatusCheckClause(emptyJdbc));
+        assertThat(docEmbeddingColumnSignature(legacyJdbc)).isEqualTo(docEmbeddingColumnSignature(emptyJdbc));
+
+        // The legacy chain's 16/17 scripts must produce what Flyway V2/V3 produce.
+        JdbcTemplate fullLegacyJdbc = jdbc(FULL_LEGACY);
+        assertThat(memberAdminColumnSignature(fullLegacyJdbc)).isEqualTo(memberAdminColumnSignature(emptyJdbc));
+        assertThat(memberStatusCheckClause(fullLegacyJdbc)).isEqualTo(memberStatusCheckClause(emptyJdbc));
+        assertThat(docEmbeddingColumnSignature(fullLegacyJdbc)).isEqualTo(docEmbeddingColumnSignature(emptyJdbc))
+                .contains("source_type|enum('product','faq','policy')|NO|<NULL>",
+                        "embed_model|varchar(100)|YES|<NULL>");
+    }
+
+    private static MySQLContainer<?> legacyChain(List<String> scripts) {
+        MySQLContainer<?> container = mysql();
+        for (String script : scripts) {
+            container.withCopyFileToContainer(MountableFile.forHostPath("DB/" + script), "/docker-entrypoint-initdb.d/" + script);
+        }
+        return container;
     }
 
     private static MySQLContainer<?> mysql() {
@@ -139,6 +136,16 @@ class FlywayAdoptionIntegrationTest {
                 WHERE table_schema = DATABASE()
                   AND table_name = 'member'
                   AND column_name IN ('status', 'token_version')
+                ORDER BY ordinal_position
+                """, String.class);
+    }
+
+    private static List<String> docEmbeddingColumnSignature(JdbcTemplate jdbc) {
+        return jdbc.queryForList("""
+                SELECT CONCAT(column_name, '|', column_type, '|', is_nullable, '|', COALESCE(column_default, '<NULL>'))
+                FROM information_schema.columns
+                WHERE table_schema = DATABASE()
+                  AND table_name = 'doc_embedding'
                 ORDER BY ordinal_position
                 """, String.class);
     }

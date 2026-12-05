@@ -357,14 +357,14 @@ http://localhost:5173
 
 **前提條件**：
 - Ollama 容器正常執行（docker ps 中有 ollama）
-- 模型已下載（llama3.1, nomic-embed-text）
+- 模型已下載（qwen3:8b, bge-m3）
 
 **檢查 Ollama 狀態**：
 ```bash
 curl -s http://localhost:11434/api/tags
 ```
 
-應輸出包含 `llama3.1` 與 `nomic-embed-text`。
+應輸出包含 `qwen3:8b` 與 `bge-m3`。
 
 **操作步驟**：
 1. 在頁面上方點擊「商品客服」頁籤（或透過側邊欄導航）
@@ -661,8 +661,8 @@ DRILL_OK source=esun_shop temporary=esun_restore_drill_<timestamp>
    ```
 2. 手動下載模型：
    ```bash
-   docker exec esun-ollama ollama pull llama3.1
-   docker exec esun-ollama ollama pull nomic-embed-text
+   docker exec esun-ollama ollama pull qwen3:8b
+   docker exec esun-ollama ollama pull bge-m3
    ```
 3. 驗證模型：
    ```bash

@@ -140,6 +140,8 @@ jobs:
           docker compose -f docker-compose.prod.yml --env-file ci.env config -q
           docker compose -f docker-compose.prod.yml -f docker-compose.tunnel.yml --env-file ci.env config -q
           docker compose -f docker-compose.prod.yml -f docker-compose.tunnel.yml -f docker-compose.monitoring.yml --env-file ci.env config -q
+          # The demo stack must work with no env file at all (that is its point).
+          docker compose -f docker-compose.demo.yml config -q
       - name: Validate the Caddyfile
         run: >
           docker run --rm -v "$PWD/frontend/Caddyfile:/etc/caddy/Caddyfile:ro" caddy:2-alpine
@@ -172,6 +174,9 @@ jobs:
         with:
           context: backend
           file: backend/Dockerfile
+          # A new value per run re-executes the package-upgrade layer instead of serving it from the GHA cache (docs/tasks/089).
+          build-args: |
+            PACKAGES_REFRESH=${{ github.run_id }}
           push: false
           load: true
           tags: esun-shopping-backend:${{ github.sha }}
@@ -182,6 +187,9 @@ jobs:
         with:
           context: frontend
           file: frontend/Dockerfile
+          # A new value per run re-executes the package-upgrade layer instead of serving it from the GHA cache (docs/tasks/089).
+          build-args: |
+            PACKAGES_REFRESH=${{ github.run_id }}
           push: false
           load: true
           tags: esun-shopping-frontend:${{ github.sha }}
@@ -248,6 +256,9 @@ jobs:
         with:
           context: backend
           file: backend/Dockerfile
+          # A new value per run re-executes the package-upgrade layer instead of serving it from the GHA cache (docs/tasks/089).
+          build-args: |
+            PACKAGES_REFRESH=${{ github.run_id }}
           push: true
           sbom: true
           provenance: mode=max
@@ -261,6 +272,9 @@ jobs:
         with:
           context: frontend
           file: frontend/Dockerfile
+          # A new value per run re-executes the package-upgrade layer instead of serving it from the GHA cache (docs/tasks/089).
+          build-args: |
+            PACKAGES_REFRESH=${{ github.run_id }}
           push: true
           sbom: true
           provenance: mode=max
@@ -310,9 +324,13 @@ jobs:
   # it speaks SSH to the VM with a key that can run exactly one forced command (scripts/esun-deploy-entry). Application secrets
   # are never here; they exist only in the VM's .env.prod. Everything the VM prints goes to this public log, and deploy-vm.sh
   # is written to print none.
+  # Opt-in: this job is skipped (grey, not red) until the repository variable DEPLOY_ENABLED is 'true' (Settings > Secrets and
+  # variables > Actions > Variables). Without a VM and the production Environment's DEPLOY_* values it can only fail, and a
+  # red deploy on every push makes a healthy pipeline look broken. Set the variable when the VM exists; unsetting it
+  # turns deploys off again. A skipped job never reaches the production Environment, so no approval is requested either.
   deploy:
     needs: [publish-image]
-    if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/advanced-v2'
+    if: vars.DEPLOY_ENABLED == 'true' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/advanced-v2'
     runs-on: ubuntu-latest
     timeout-minutes: 25
     environment: production

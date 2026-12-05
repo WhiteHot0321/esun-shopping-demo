@@ -31,6 +31,7 @@ class PaymentDisabledIntegrationTest extends AbstractMySqlIntegrationTest {
     @Autowired MockMvc mvc;
     @Autowired ObjectMapper mapper;
     @Autowired JdbcTemplate jdbc;
+    @org.springframework.beans.factory.annotation.Value("${payment.callback-secret}") String callbackSecret;
 
     @Test
     void nothingPaymentRelatedWorksWhilePaymentsAreOff() throws Exception {
@@ -49,8 +50,8 @@ class PaymentDisabledIntegrationTest extends AbstractMySqlIntegrationTest {
                         .contentType(MediaType.APPLICATION_JSON).content("{\"result\":\"SUCCESS\"}"))
                 .andExpect(status().isNotFound());
 
-        // A correctly signed callback (the dev secret is public in application.yml) must still be refused.
-        String signature = new HmacPaymentGateway("dev-only-insecure-payment-secret-change-me")
+        // A correctly signed callback (signed with the configured secret) must still be refused.
+        String signature = new HmacPaymentGateway(callbackSecret)
                 .sign("PAYany", new BigDecimal("1.00"), PaymentResult.SUCCESS, null);
         mvc.perform(post("/api/payments/callback").contentType(MediaType.APPLICATION_JSON)
                         .content(mapper.writeValueAsString(Map.of("merchantTradeNo", "PAYany", "amount", 1,

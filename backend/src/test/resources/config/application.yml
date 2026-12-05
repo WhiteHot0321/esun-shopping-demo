@@ -1,0 +1,15 @@
+# Test-only values. application.yml deliberately has no secret defaults, so every Spring test context gets them here
+# (config/ is merged over the main application.yml; a test can still override any of them with its own properties).
+# None of these is a real credential: the MySQL password is only a placeholder because Testcontainers sets the real one.
+spring:
+  datasource:
+    password: test-only-not-a-secret
+jwt:
+  secret: test-only-jwt-secret-0123456789-abcdefghijklmnop
+payment:
+  callback-secret: test-only-payment-callback-secret-0123456789
+# Integration tests must not depend on whether a developer happens to run Ollama locally: skip the startup
+# embedding pass (the local-only RetrievalEvaluationTest turns it back on).
+llm:
+  indexing:
+    enabled: false

@@ -20,36 +20,36 @@ public class EmbeddingIndexService {
     private final ProductRepository productRepository;
     private final DocEmbeddingRepository docEmbeddingRepository;
     private final LlmClient llmClient;
-    private final VectorSearchService vectorSearchService;
+    private final RetrievalService retrievalService;
 
     public EmbeddingIndexService(ProductRepository productRepository,
                                   DocEmbeddingRepository docEmbeddingRepository,
                                   LlmClient llmClient,
-                                  VectorSearchService vectorSearchService) {
+                                  RetrievalService retrievalService) {
         this.productRepository = productRepository;
         this.docEmbeddingRepository = docEmbeddingRepository;
         this.llmClient = llmClient;
-        this.vectorSearchService = vectorSearchService;
+        this.retrievalService = retrievalService;
     }
 
     /**
-     * Embeds one doc and upserts it. Returns true on success; on an LLM failure it logs a warning
-     * and returns false instead of throwing, so a single bad doc never aborts a bulk indexing pass
-     * or a product write.
+     * Embeds one doc and upserts it. Returns true on success; on an LLM or database failure it logs a
+     * warning and returns false instead of throwing, so a single bad doc never aborts a bulk indexing
+     * pass or a product write (e.g. a dev database that has not run DB/17_rag_policy_source.sql yet).
      */
     public boolean indexDoc(IndexableDoc doc) {
         try {
             float[] embedding = llmClient.embed(doc.content());
-            docEmbeddingRepository.upsert(doc.sourceType(), doc.sourceId(), doc.content(), embedding);
+            docEmbeddingRepository.upsert(doc.sourceType(), doc.sourceId(), doc.content(), embedding, llmClient.embedModel());
             return true;
-        } catch (LlmException | UnsupportedOperationException ex) {
+        } catch (LlmException | UnsupportedOperationException | DataAccessException ex) {
             log.warn("略過 {}/{} 的 embedding 建立：{}", doc.sourceType(), doc.sourceId(), ex.getMessage(), ex);
             return false;
         }
     }
 
     /**
-     * Re-indexes a single product by id and refreshes the in-memory vector cache, so it is
+     * Re-indexes a single product by id and refreshes the in-memory retrieval cache, so it is
      * immediately answerable by the AI customer service. Safe to call after create/update; any
      * failure (LLM unavailable, DB unavailable) is logged and swallowed rather than propagated,
      * since indexing is a best-effort side effect and must not block the product write.
@@ -70,7 +70,7 @@ public class EmbeddingIndexService {
             return;
         }
         try {
-            vectorSearchService.reload();
+            retrievalService.reload();
         } catch (DataAccessException ex) {
             log.warn("商品 {} 已完成 embedding，但無法重新載入向量快取", productId, ex);
         }
@@ -79,7 +79,7 @@ public class EmbeddingIndexService {
     public void removeProduct(String productId) {
         try {
             docEmbeddingRepository.delete("product", productId);
-            vectorSearchService.reload();
+            retrievalService.reload();
         } catch (DataAccessException ex) {
             log.warn("商品 {} 已下架，但無法移除其即時索引", productId, ex);
         }

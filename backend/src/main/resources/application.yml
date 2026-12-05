@@ -21,7 +21,7 @@ spring:
   datasource:
     url: jdbc:mysql://${DB_HOST:localhost}:${DB_PORT:3306}/${DB_NAME:esun_shop}?useSSL=${DB_USE_SSL:false}&allowPublicKeyRetrieval=true&serverTimezone=Asia/Taipei&characterEncoding=utf8
     username: ${DB_USERNAME:root}
-    password: ${DB_PASSWORD:123456}
+    password: ${DB_PASSWORD}
     driver-class-name: com.mysql.cj.jdbc.Driver
   jackson:
     time-zone: Asia/Taipei
@@ -75,16 +75,16 @@ management:
       timeout-ms: ${DEPENDENCY_HEALTH_TIMEOUT_MS:500}
 
 jwt:
-  # Dev-only fallback secret (must be >= 32 bytes for HS256) - override with the JWT_SECRET
-  # env var in any real deployment, the same pattern already used for DB_* below it in
-  # docker-compose.yml.
-  secret: ${JWT_SECRET:dev-only-insecure-secret-change-me-please-32bytes}
+  # No default on purpose: JWT_SECRET (>= 32 bytes for HS256) must come from the environment (copy .env.example to .env,
+  # or see docker-compose.demo.yml for the throwaway demo value), so the app fails fast instead of signing tokens
+  # with a key that is public in the repository.
+  secret: ${JWT_SECRET}
   expiration-ms: ${JWT_EXPIRATION_MS:3600000}
 
 payment:
-  # HMAC key that authenticates payment-provider callbacks. Dev-only fallback: override with PAYMENT_CALLBACK_SECRET
-  # in any real deployment (same pattern as jwt.secret).
-  callback-secret: ${PAYMENT_CALLBACK_SECRET:dev-only-insecure-payment-secret-change-me}
+  # HMAC key that authenticates payment-provider callbacks. Empty by default (not a credential): only the sandbox
+  # provider reads it and refuses to start with less than 16 characters, and the prod validator requires it for ecpay.
+  callback-secret: ${PAYMENT_CALLBACK_SECRET:}
   # none (default): no payment can start and every callback is refused (503).
   # sandbox: a buyer can report "paid" for their own order - local development/demos ONLY, never production.
   # ecpay: real ECPay AioCheckOut (credit card); needs the ecpay.* settings below.
@@ -113,11 +113,21 @@ llm:
     enabled: ${LLM_INDEXING_ENABLED:true}
   ollama:
     base-url: ${OLLAMA_BASE_URL:http://localhost:11434}
-    chat-model: ${OLLAMA_CHAT_MODEL:llama3.1}
-    embed-model: ${OLLAMA_EMBED_MODEL:nomic-embed-text}
+    # Task 090: qwen3:8b (tool calling, thinking disabled per request) + bge-m3 (multilingual, 1024 dims). Changing the
+    # embed model is safe: each doc_embedding row records its model and rows from another model are re-embedded.
+    chat-model: ${OLLAMA_CHAT_MODEL:qwen3:8b}
+    embed-model: ${OLLAMA_EMBED_MODEL:bge-m3}
     timeout-seconds: ${OLLAMA_TIMEOUT_SECONDS:30}
   claude:
     api-key: ${ANTHROPIC_API_KEY:}
     chat-model: claude-sonnet-5
   rag:
     top-k: ${RAG_TOP_K:4}
+    # vector (default) | hybrid (BM25 + vector, reciprocal rank fusion) | bm25. vector is the default because on the
+    # task 090 evaluation (30 questions) even the best tuned hybrid did not beat it on MRR; see docs/tasks/090.
+    mode: ${RAG_MODE:vector}
+    hybrid:
+      # Best variant of the task 090 grid: 5 candidates per retriever, BM25 at half weight (k 60 and 10 scored the same).
+      candidates: ${RAG_HYBRID_CANDIDATES:5}
+      rrf-k: ${RAG_HYBRID_RRF_K:60}
+      bm25-weight: ${RAG_HYBRID_BM25_WEIGHT:0.5}

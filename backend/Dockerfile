@@ -10,6 +10,8 @@ RUN mvn -B -DskipTests clean package
 FROM eclipse-temurin:17-jre
 WORKDIR /app
 
+# Changing this value (CI passes the run id) re-runs the package install below instead of reusing a cached layer.
+ARG PACKAGES_REFRESH=manual
 # curl is only used by docker-compose's HEALTHCHECK against the management port.
 RUN apt-get update \
     && apt-get install -y --no-install-recommends curl \

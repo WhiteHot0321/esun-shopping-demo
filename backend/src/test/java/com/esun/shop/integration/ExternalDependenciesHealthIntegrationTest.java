@@ -110,7 +110,7 @@ class ExternalDependenciesHealthIntegrationTest extends AbstractMySqlIntegration
         assertThat(healthy.getStatusCode()).isEqualTo(HttpStatus.OK);
         assertThat(healthy.getBody())
                 .contains("REACHABLE_MODELS_PRESENT", "TAG_INVENTORY_ONLY", "\"mode\":\"ENABLED\"")
-                .doesNotContain("llama3.1", "nomic-embed-text");
+                .doesNotContain("qwen3:8b", "bge-m3");
         assertReady();
 
         OLLAMA_MODE.set(OllamaMode.MISSING);
@@ -129,7 +129,7 @@ class ExternalDependenciesHealthIntegrationTest extends AbstractMySqlIntegration
         OLLAMA_MODE.set(OllamaMode.REFUSED);
         ResponseEntity<String> refused = dependencies();
         assertThat(refused.getStatusCode()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
-        assertThat(refused.getBody()).contains("UNAVAILABLE").doesNotContain("llama3.1", "nomic-embed-text");
+        assertThat(refused.getBody()).contains("UNAVAILABLE").doesNotContain("qwen3:8b", "bge-m3");
         assertReady();
         OLLAMA_MODE.set(OllamaMode.PRESENT);
 
@@ -202,8 +202,8 @@ class ExternalDependenciesHealthIntegrationTest extends AbstractMySqlIntegration
             }
         }
         String body = mode == OllamaMode.MISSING
-                ? "{\"models\":[{\"name\":\"llama3.1:latest\"}]}"
-                : "{\"models\":[{\"name\":\"llama3.1:latest\"},{\"model\":\"nomic-embed-text:latest\"}]}";
+                ? "{\"models\":[{\"name\":\"qwen3:8b\"}]}"
+                : "{\"models\":[{\"name\":\"qwen3:8b\"},{\"model\":\"bge-m3:latest\"}]}";
         byte[] bytes = body.getBytes(StandardCharsets.UTF_8);
         try {
             exchange.getResponseHeaders().set("Content-Type", "application/json");
