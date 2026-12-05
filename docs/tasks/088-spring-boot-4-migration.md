@@ -467,10 +467,10 @@ inspector 自述限制：靜態審查；讀不到 Trivy 原始輸出、Flyway �
 |---|---|---|---|
 | 088-ACCEPT-04（medium） | §6 的 JSON diff 遮蔽時間戳數字與小數秒位數 | 確認：既有比對無法偵測 `OrderView.createdAt`、`OrderView.TimelineEntry.createdAt` 與 `AuditLogEntry.createdAt` 的 8 小時偏移或精度差異 | **已修**：新增 `TimestampSerializationIntegrationTest`（固定時間戳貼近午夜、含 `.120` 尾端 0 與 `.999`，經真實 MySQL + MockMvc 斷言完整字串：`2026-03-04T23:59:58`、`…58.12`、`…59.999`、`…59.123`）。**兩版實跑**：4.1.3 為 1/1 綠；3.5.16（`f678fe6` 乾淨 worktree，只換 `AutoConfigureMockMvc` import、斷言不變）亦 1/1 綠，所以 Jackson 3 的 `LocalDateTime` 時間值與小數位數與 3.5.16 完全一致。（Codex 沙盒無 Docker 而未能實跑，由 coordinator 補跑。） |
 | 088-YAML-01（low） | `Accept: application/yaml` 的 `LocalDateTime` 從數字陣列變為 ISO-8601 字串 | 靜態核對 Spring MVC 的 YAML converter 與 Jackson 預設值，未經 HTTP 驗證。前端只使用 JSON，JSON 格式維持原樣 | 接受此 YAML 相容性變更並記錄於本節 |
-| 088-DOC-01（low） | `docs/project-state.md` 的最新摘要仍顯示 C 階段未開始 | 核對三輪檢查結果及 PR CI run `47520451868` | 已更新摘要與 CI 證據，PR #28 仍待 owner 合併 |
+| 088-DOC-01（low） | `docs/project-state.md` 的最新摘要仍顯示 C 階段未開始 | 核對三輪檢查結果及 PR CI run `47520451868` | 已更新摘要與 CI 證據（PR #28 其後已合併，見「合併與收尾」） |
 | 088-DOC-02（low） | `README.md` 技術棧仍列 JUnit 5 | Spring Boot 4.1.3 BOM 管理 JUnit Jupiter 6.0.3 | 已改列 JUnit 6 |
 
-依 owner 決定，未執行第 4 輪 inspection。第 3 輪修正未由 Codex 獨立複檢。
+依 owner 決定，未執行第 4 輪 inspection（第 3 輪修正的獨立複檢見「合併與收尾」）。
 
 ### 補充：獨立驗收發現 088-JSON-03（2026-12-05）
 
@@ -480,7 +480,7 @@ inspector 自述限制：靜態審查；讀不到 Trivy 原始輸出、Flyway �
 |---|---|---|---|
 | 088-JSON-03 | Jackson 3 預設 `FAIL_ON_TRAILING_TOKENS=true`。`POST /api/payments/callback` 收到「合法簽章 JSON 後面多帶 ` {}`」時，3.5.16 讀第一個物件並驗簽，4.1.3 在讀 body 階段就拒絕，經 `GlobalExceptionHandler.handleNotReadable` 回 400。原本沒有測試固定此行為 | 以 `PaymentIntegrationTest#validlySignedCallbackWithTrailingJsonIsRejectedAndChangesNothing` 驗證（見下） | **Owner 決定：接受新的嚴格行為並補測試**（不放寬全域 Jackson 設定、不動驗簽與付款狀態規則、不動 ECPay 表單回呼）。該測試以既有 `signedBody(...)` 產生合法簽章 body，尾端加 ` {}`，斷言 400、payment 維持 `INITIATED`、訂單 `pay_status` 維持 0；同一 body 去掉尾端後回 200 並標為已付款，證明 400 只來自多餘 token。**基準實測**：把同一個測試方法放進 `f678fe6`（Boot 3.5.16）執行，帶尾端 ` {}` 的請求回 **200**（`Status expected:<400> but was:<200>`），證實這是 Boot 4 引入的行為差異 |
 
-此項與第 3 輪的修正一樣，未由 Codex 複檢。
+此項的獨立複檢見「合併與收尾」。
 
 ### 最終驗證（head `0c52700`）
 
@@ -490,3 +490,13 @@ inspector 自述限制：靜態審查；讀不到 Trivy 原始輸出、Flyway �
 | `PaymentIntegrationTest`（含 088-JSON-03 新測試） | 19/19 |
 | `TimestampSerializationIntegrationTest` | Boot 4.1.3 與 Boot 3.5.16（`f678fe6`）各 1/1，斷言相同 |
 | PR #28 CI | GitHub Actions run `47529252164`（head `0c52700`，pull_request）**全綠**：`backend-test`（JDK 17）、`deploy-script-test`、`supply-chain-gate`、`frontend-build`、`config-validate`、`docker-build`（兩映像 Trivy 掃描）；`deploy`、`publish-image` 在 PR 上依設計 skip |
+
+### 合併與收尾（2026-12-05）
+
+| 項目 | 結果 |
+|---|---|
+| 獨立複檢 | 另一個 Codex session（read-only、全新）複檢 `7159843..0c52700`（第 3 輪修正與 088-JSON-03 測試）：**PASS**，留下兩個 non-blocking 文件建議：§12 補實跑證據、`project-state.md` 補 088-JSON-03。本節與 `project-state.md` 即為這兩項的處理。複檢範圍之後只有兩筆純文件 commit（`6a8e5be`、`b5902d1`） |
+| 實跑證據（程式碼） | ① `TimestampSerializationIntegrationTest`：Boot 4.1.3 與 3.5.16（`f678fe6` 乾淨 worktree，只換 `AutoConfigureMockMvc` import）各 1/1，斷言相同。② `PaymentIntegrationTest` 19/19（4.1.3）；同一個 088-JSON-03 測試方法放進 `f678fe6` 執行，尾端 ` {}` 的請求回 200（`Status expected:<400> but was:<200>`），證實行為差異來自 Boot 4。③ 全套 `mvn -B clean test`：390／0／0／1 skip，JaCoCo 通過，8:23（付款測試加入前）。指令：`mvn -B -q test -Dtest=<類別> -Djacoco.skip=true`（單測）、`mvn -B clean test`（全套），皆在 `backend/` |
+| 實跑證據（CI） | run `47529252164`（head `0c52700`）六個 check 全綠；最終 head `b5902d1` 的 run `47529998005` 同樣全綠（只多兩筆文件 commit） |
+| 合併 | PR #28 以 merge commit `63be75e` 合併進 `advanced-v2`（2026-12-05 14:26 UTC，head `b5902d1`） |
+| 殘餘 | 088-YAML-01（YAML 的 `LocalDateTime` 為 ISO 字串）為接受的相容性變更，僅靜態核對、未打 HTTP；Caddy `request_body max_size` 屬部署層，未在 088 處理 |
