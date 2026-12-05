@@ -42,15 +42,16 @@ class FlywayAutoConfigurationWiringIntegrationTest {
     @Autowired JdbcTemplate jdbc;
 
     @Test
-    void bootAutoConfigurationCreatesFlywayAndAppliesBothMigrationsToAnEmptySchema() {
+    void bootAutoConfigurationCreatesFlywayAndAppliesEveryMigrationToAnEmptySchema() {
         assertThat(context.getBeansOfType(Flyway.class)).hasSize(1);
         assertThat(jdbc.queryForList("SELECT version FROM flyway_schema_history WHERE success = 1 AND type = 'SQL' ORDER BY installed_rank",
-                String.class)).containsExactly("1", "2");
+                String.class)).containsExactly("1", "2", "3");
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM information_schema.routines WHERE routine_schema = DATABASE() "
                 + "AND routine_type = 'PROCEDURE' AND routine_name IN ('sp_add_product', 'sp_get_available_products', 'sp_decrease_stock')",
                 Integer.class)).isEqualTo(3);
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM information_schema.columns WHERE table_schema = DATABASE() "
                 + "AND table_name = 'member' AND column_name IN ('status', 'token_version')", Integer.class)).isEqualTo(2);
+        assertThat(WiringFixtures.ragPolicyColumns(jdbc)).isEqualTo(2);
     }
 }
 
@@ -78,18 +79,26 @@ class FlywayAutoConfigurationAdoptionWiringIntegrationTest {
     @Autowired JdbcTemplate jdbc;
 
     @Test
-    void legacySchemaIsBaselinedThroughTheSpringStrategyBeanAndThenMigratedToV2() {
+    void legacySchemaIsBaselinedThroughTheSpringStrategyBeanAndThenMigratedToLatest() {
         List<Map<String, Object>> history = jdbc.queryForList(
                 "SELECT version, type, success FROM flyway_schema_history ORDER BY installed_rank");
-        assertThat(history).extracting(row -> row.get("version") + ":" + row.get("type")).containsExactly("1:BASELINE", "2:SQL");
+        assertThat(history).extracting(row -> row.get("version") + ":" + row.get("type")).containsExactly("1:BASELINE", "2:SQL", "3:SQL");
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM flyway_schema_history WHERE success = 0", Integer.class)).isZero();
         assertThat(jdbc.queryForObject("SELECT quantity FROM product WHERE product_id = 'P001'", Integer.class)).isEqualTo(5);
+        assertThat(WiringFixtures.ragPolicyColumns(jdbc)).isEqualTo(2);
     }
 }
 
 final class WiringFixtures {
 
     private WiringFixtures() {
+    }
+
+    /** 2 once V3 (task 090) has run: doc_embedding accepts 'policy' and has the embed_model column. */
+    static int ragPolicyColumns(JdbcTemplate jdbc) {
+        return jdbc.queryForObject("SELECT COUNT(*) FROM information_schema.columns WHERE table_schema = DATABASE() "
+                + "AND table_name = 'doc_embedding' AND ((column_name = 'source_type' AND column_type LIKE '%''policy''%') "
+                + "OR column_name = 'embed_model')", Integer.class);
     }
 
     static MySQLContainer<?> mysql(String... initScripts) {
