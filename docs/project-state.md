@@ -3,7 +3,7 @@
 Updated: 2026-12-05 (task 088 Spring Boot 4 branch merged with advanced-v2 f678fe6, PR #28 open, not merged); 2026-11-16 (Phase 3.3 closeout PRs #17-#24 merged into advanced-v2; Phase 3.3 still not complete); Phase 4.#3 M0 merged via PR #14
 Baseline: advanced-v2 @ becec89 (merge of PR #14)
 
-## Support RAG R2: order-status tools + optional auth on `/api/support/ask` — 2026-12-05 (branch `claude/rag-r2-order-tools`, task 090 R2; **critical, awaiting independent Codex review (task 091), not merged**)
+## Support RAG R2: order-status tools + optional auth on `/api/support/ask` — 2026-12-05 (branch `claude/rag-r2-order-tools`, PR #38, task 090 R2; **critical; Codex review PASS at `d7f96ed`; brought to Spring Boot 4; not merged**)
 
 `LlmClient.chatWithTools` (Ollama `/api/chat` with `tools`, `think: false`, `role: tool` results). Two read-only tools,
 `get_order_status(order_id)` and `list_my_recent_orders(limit ≤ 5)`, run through `OrderStatusService.getMine/listMine` for the member
@@ -15,7 +15,7 @@ no header stays anonymous and the model is told to ask the user to log in. 10 Te
 tool-calling stub LLM plus unit/slice tests; three mutation checks (model `member_id` trusted, filter bypass, third round) are
 caught. `mvn test`: before 69 classes / 384 tests / 0 failures / 1 skipped; after 72 / 415 / 0 failures / 1 skipped (local-only eval). Manual run on local Ollama (`qwen3:8b`, simulated tool results, informational): the model called the
 right tool with the right arguments for own-order / recent / unknown-order questions, made no tool call for a `member_id=alice…`
-injection prompt and told the anonymous caller to log in. Open: Codex review; R3 (frontend, README, recorded live run).
+injection prompt and told the anonymous caller to log in. After merging PR #28 (Spring Boot 4) the R2 code was moved to Jackson 3 mechanically; full `mvn -B clean test` 77 classes / 422 tests / 0 failures / 1 skipped, JaCoCo met. 090-JSON-01: string tool arguments with trailing tokens now parse as empty (Jackson 3 default); owner accepted, pinned by a test. Open: Codex re-check after the Boot 4 update, CI, owner merge; R3 (frontend, README, recorded live run).
 
 ## Spring Boot 4 migration (task 088, B stage) — 2026-11-26, branch `claude/spring-boot-4-4d89e7`, PR open, NOT merged
 

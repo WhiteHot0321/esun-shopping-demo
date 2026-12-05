@@ -111,6 +111,31 @@ class OllamaLlmClientTest {
                 new ToolCall("get_order_status", Map.of()));
     }
 
+    /**
+     * 090-JSON-01: Jackson 3 (Spring Boot 4) rejects trailing tokens by default. A string-form argument with extra
+     * tokens after the JSON object is therefore treated as no arguments (Jackson 2 used to read the first object).
+     * The owner accepted this stricter behaviour (same as 088-JSON-03); it never throws and the member binding is
+     * unaffected, because the member never comes from the arguments.
+     */
+    @Test
+    void stringArgumentsWithTrailingTokensBecomeEmptyWhileWellFormedFormsStillParse() {
+        nextResponse.set("""
+                {"message":{"role":"assistant","content":"","tool_calls":[
+                  {"function":{"name":"list_my_recent_orders","arguments":"{\\"limit\\":3} trailing"}},
+                  {"function":{"name":"get_order_status","arguments":"{\\"order_id\\":\\"O1\\"} {}"}},
+                  {"function":{"name":"list_my_recent_orders","arguments":"{\\"limit\\":2}"}},
+                  {"function":{"name":"get_order_status","arguments":{"order_id":"O2"}}}]}}
+                """);
+
+        ChatResult result = client.chatWithTools(List.of(ChatMessage.user("q")), List.of());
+
+        assertThat(result.toolCalls()).containsExactly(
+                new ToolCall("list_my_recent_orders", Map.of()),
+                new ToolCall("get_order_status", Map.of()),
+                new ToolCall("list_my_recent_orders", Map.of("limit", 2)),
+                new ToolCall("get_order_status", Map.of("order_id", "O2")));
+    }
+
     @Test
     void plainChatStillWorksAndSendsNoTools() throws Exception {
         nextResponse.set("{\"message\":{\"role\":\"assistant\",\"content\":\"hi\"}}");

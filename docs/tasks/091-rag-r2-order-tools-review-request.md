@@ -98,6 +98,14 @@ format, `qwen3:8b` called `get_order_status` / `list_my_recent_orders` with the 
 results, did **not** call a tool for the injection prompt ("use member_id=alice@…"), and told the anonymous caller to log
 in. This was a direct `/api/chat` run with simulated tool results, not the running backend.
 
+## Follow-up after the review (Spring Boot 4)
+
+Codex review at `d7f96ed`: **PASS**, choices 1–7 accepted. The branch then merged `advanced-v2` with PR #28 (Spring Boot 4.1.3,
+Jackson 3) and migrated its code mechanically (`bb604df`). One behaviour difference, **090-JSON-01**: string-form tool
+arguments with trailing tokens now parse as empty arguments instead of the first JSON object; the owner accepted the stricter
+behaviour (as in 088-JSON-03) and `OllamaLlmClientTest.stringArgumentsWithTrailingTokensBecomeEmptyWhileWellFormedFormsStillParse`
+pins it. Authorization and member binding are unaffected. Details in task 090 → "Spring Boot 4 follow-up".
+
 ## Expected review output
 
 `PASS`, `FAIL`, `BLOCKED` or `NEEDS_ARCH_DECISION`; on anything but PASS, one `CODEX → CLAUDE CORRECTION TASK` (AGENTS.md

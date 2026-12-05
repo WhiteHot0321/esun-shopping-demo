@@ -1,6 +1,6 @@
 # 090 — Support assistant: hybrid retrieval over policies + order-status tools
 
-Date: 2026-12-05 (Asia/Taipei). Status: **design approved by the owner; R1 merged (PR #37, `f678fe6`; default retrieval mode `vector` after the evaluation below); R2 implemented on branch `claude/rag-r2-order-tools`, awaiting independent Codex review (task 091), not merged; R3 not started.** Baseline: `advanced-v2` @ `b2acf71` (R1), `f678fe6` (R2).
+Date: 2026-12-05 (Asia/Taipei). Status: **design approved by the owner; R1 merged (PR #37, `f678fe6`; default retrieval mode `vector` after the evaluation below); R2 implemented on branch `claude/rag-r2-order-tools` (PR #38), Codex review PASS at `d7f96ed`, brought to Spring Boot 4 (090-JSON-01 below), not merged; R3 not started.** Baseline: `advanced-v2` @ `b2acf71` (R1), `f678fe6` (R2).
 This is the optional item from the wrap-up plan ("訂單客服 RAG"); it is new functionality, not part of the wrap-up criteria.
 
 ## Goal
@@ -249,6 +249,22 @@ Implementation choices beyond the spec (strict handling of any `Authorization` h
 data minimisation, sellers/admins get only their buyer orders, no order entries in `sources`) and residual risks (indirect prompt
 injection through product names, number rule enforced only by the prompt, no rate limit, OpenAPI does not show the optional
 bearer) are listed in 091.
+
+### Spring Boot 4 follow-up (2026-12-05) and 090-JSON-01
+
+Codex reviewed PR #38 at `d7f96ed`: **PASS** (T1–T9 hold, implementation choices 1–7 accepted, nothing blocking). PR #28
+(Spring Boot 4.1.3, Jackson 3) was merged into `advanced-v2` first (`63be75e`), so the branch merged it (`1374930`, only
+`docs/project-state.md` conflicted, both sides kept) and moved its own code to Jackson 3 mechanically (`bb604df`: `tools.jackson.*`,
+unchecked `JacksonException`, `boot.webmvc.test.autoconfigure`). Authorization, tool-argument handling, round caps and 401 rules
+unchanged. Five targeted classes 44/44 before and after; full `mvn -B clean test` after `bb604df`: 77 classes / 422 tests /
+0 failures / 0 errors / 1 skipped, JaCoCo gates met.
+
+| ID | Finding | Decision |
+|---|---|---|
+| **090-JSON-01** | Jackson 3 sets `FAIL_ON_TRAILING_TOKENS` by default. When `tool_calls[].function.arguments` is a JSON **string** with extra tokens after the object (e.g. `{"limit":3} trailing`), Jackson 2 read the first object (`{limit: 3}`); Jackson 3 throws, which `OllamaLlmClient` catches, so the call gets **empty arguments** (`get_order_status` answers "請提供訂單編號", `list_my_recent_orders` uses its default 5). Well-formed string and object arguments parse exactly as before (checked side by side with Jackson 2.21 / 3.x). `FAIL_ON_NULL_FOR_PRIMITIVES` does not apply (arguments are read into a `Map`). | **Owner: accept the stricter behaviour** (consistent with 088-JSON-03). Pinned by `OllamaLlmClientTest.stringArgumentsWithTrailingTokensBecomeEmptyWhileWellFormedFormsStillParse` (red with `FAIL_ON_TRAILING_TOKENS` disabled, green as shipped). Authorization and member binding are unaffected: the member never comes from the arguments. |
+
+Related, already part of #28 and not changed here: an Ollama HTTP body with extra tokens after the JSON object is now a 503
+(R1 `chat()` too); Ollama does not send such bodies.
 
 ## Out of scope
 
