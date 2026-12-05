@@ -91,9 +91,10 @@ Scope：只讀調查。本檔以外沒有改任何檔案、沒有 commit。B 階
 | 問題 | 回答 |
 |---|---|
 | jjwt-jackson 仍依賴 Jackson 2 怎麼處理？ | **照留**。jjwt-jackson 0.12.6 / 0.13.0（最新）都只吃 `com.fasterxml.jackson`，且內部自己 `new ObjectMapper()`，不經過 Spring 的 `JsonMapper`，所以兩套 Jackson 並存不衝突。Boot 4 BOM 另外管 `jackson-2-bom` **2.21.8**，探針確認 `jackson-databind:2.21.8` 被解析進來。`logstash-logback-encoder` 8.0 也是 Jackson 2，同一版本 |
-| 會讓 Trivy 變紅嗎？ | **A 段沒有證據**（沒跑 Trivy）。已知：2.21.8 比現在 pom 手釘的 2.21.7 新；Jackson 3.1.8 也出現在樹中（Flyway 12、springdoc 3 帶入）。若 Trivy 對 2.21.8 或 3.1.8 報出「已修」的 HIGH，處理方式是釘 `<jackson-2-bom.version>`（**注意是新屬性名**）。要在 B-7 用 pinned Trivy 0.74.0 掃兩個映像才知道 |
+| 會讓 Trivy 變紅嗎？ | **A 段沒有證據**（沒跑 Trivy）。已知：2.21.8 比現在 pom 手釘的 2.21.7 新；Jackson 3.1.8 也出現在樹中（Flyway 12、springdoc 3 帶入）。若 Trivy 報出「已修」的 HIGH：Jackson 2（2.21.8）釘 `<jackson-2-bom.version>`（**注意是新屬性名**）；Jackson 3（3.1.8）釘 `<jackson-bom.version>`（Boot 4 中此屬性指 Jackson 3）。釘版後要以 `dependency:tree` 確認實際解析版本並重掃映像（2026-12-05 C 階段修正，原文誤把兩者都對到 `jackson-2-bom.version`）。要在 B-7 用 pinned Trivy 0.74.0 掃兩個映像才知道 |
 | 行為風險 | Jackson 3 的預設值與 2 不同（`MapperFeature.SORT_PROPERTIES_ALPHABETICALLY` 存在，預設值未確認）；Boot 提供 `spring.jackson.use-jackson2-defaults` 當暫時橋。需要**用 JSON 回應差異檢查**證明前端契約沒變（§6 B-6） |
 | `spring.jackson.time-zone: Asia/Taipei` | 屬性是否仍有效**未確認**；由整合測試中時間欄位的值驗證 |
+| 讀取端（請求 body）的預設差異 | A／B 段只比對了回應。C 階段 Codex 審查補出兩條：`FAIL_ON_NULL_FOR_PRIMITIVES` 改預設 true（primitive 欄位收到 null／缺欄位改在反序列化就 400，見 §12 JSON-01）；`StreamReadConstraints.maxStringLength` 從 2000 萬放大到 1 億（已以 `spring.jackson.factory.constraints.read.max-string-length` 釘回，見 §12 JSON-02） |
 
 ### 4.3 Boot 4 模組化：套件搬家（皆為 jar 實測）
 
@@ -217,7 +218,7 @@ Scope：只讀調查。本檔以外沒有改任何檔案、沒有 commit。B 階
 | **B-4** | 需 Docker 的核心驗證：<br>① 041 煙霧測試 `OrderServiceIntegrationTest`<br>② `FlywayAdoptionIntegrationTest`<br>③ **新增** `FlywayAutoConfigurationWiringIntegrationTest`（§4.4，含紅燈證明）<br>④ `ProductionProfileIntegrationTest`<br>⑤ `ExternalDependenciesHealthIntegrationTest` | 各以 `-Dtest=… -Djacoco.skip=true` 單跑 | ① 4/4 且無 Docker 29 初始化錯誤 ② 通過 ③ 通過，且移除 starter 後變紅 ④⑤ 通過 |
 | **B-5** | Retry：`OrderRetryTest`、`RealDeadlockRetryIntegrationTest`、`RedisUnavailableOrderIntegrationTest`（連動 retry + Redis 降級） | 單跑 | 全綠，且重試計數 metrics 斷言通過（不是「沒丟例外」就算過） |
 | **B-6** | 全套 + **JSON 契約差異檢查** | `mvn -B clean test`（不跳過 JaCoCo）；另在 3.5.16 與新分支各起一次，對 6–8 個代表性 GET/POST（商品列表、登入、訂單建立、稽核 log、時間欄位）存回應 body，`jq -S` 後 diff | 322+ tests 全綠、JaCoCo `check-core-services` 通過；JSON 只允許欄位**順序**差異，值/格式/null 處理需一致 |
-| **B-7** | 映像與供應鏈：<br>① 兩個 `docker build --pull`<br>② 用 `aquasec/trivy:0.74.0`、**CI 一樣的旗標**、**空的 ignore 檔（或只含 Caddy 那條）**掃<br>③ 刪 `.trivyignore.yaml` 兩條 Spring 例外並更新檔頭註解<br>④ `bash scripts/check-trivy-expiry.sh`<br>⑤ `docker-compose.prod.yml` 本機起整套（隨機臨時密碼，比照 083）看 `/actuator/health/readiness`、Caddy 代理 `/api/products/available`<br>⑥ 補一個最小的 `logback-spring.xml` JSON 輸出測試（prod profile 一行 JSON 含 `message`/`level`） | 見左 | 兩映像 exit 0；若 Jackson/其他有已修 HIGH，依 §4.2 釘 `jackson-2-bom.version` 後重掃 |
+| **B-7** | 映像與供應鏈：<br>① 兩個 `docker build --pull`<br>② 用 `aquasec/trivy:0.74.0`、**CI 一樣的旗標**、**空的 ignore 檔（或只含 Caddy 那條）**掃<br>③ 刪 `.trivyignore.yaml` 兩條 Spring 例外並更新檔頭註解<br>④ `bash scripts/check-trivy-expiry.sh`<br>⑤ `docker-compose.prod.yml` 本機起整套（隨機臨時密碼，比照 083）看 `/actuator/health/readiness`、Caddy 代理 `/api/products/available`<br>⑥ 補一個最小的 `logback-spring.xml` JSON 輸出測試（prod profile 一行 JSON 含 `message`/`level`） | 見左 | 兩映像 exit 0；若 Jackson/其他有已修 HIGH，依 §4.2 釘對應屬性（Jackson 2 → `jackson-2-bom.version`，Jackson 3 → `jackson-bom.version`）後重掃 |
 | **B-8** | 前端不受影響確認：`npm test`（Vitest）、`vite build`（前端原始碼零改動，預期不變） | `cd frontend && npm test` | **8 files / 91 tests** 通過（083 基準） |
 | **B-9** | 文件：本檔 B 段結果、`docs/project-state.md`、`.trivyignore.yaml` 檔頭；開 PR | CI 全綠（含 `supply-chain-gate`、`docker-build`） | 六個 check 全綠 |
 | **C** | Codex 獨立審查（見 AGENTS.md：critical 變更需獨立審查） | 審 diff、§4.4 紅燈證據、Trivy 輸出 | 無 blocking finding |
@@ -226,7 +227,7 @@ Scope：只讀調查。本檔以外沒有改任何檔案、沒有 commit。B 階
 
 | # | 條件 | 證據形式 |
 |---|---|---|
-| 1 | 完整 `mvn -B clean test` 全綠（0 fail / 0 error / 0 skip，數量 ≥ 322 + 新增），且 JaCoCo `check-core-services`（`OrderService`、`OrderTransactionService`、`StockCacheService`、`ProductService` 行覆蓋 ≥ 80%）通過 | Surefire 摘要 + JaCoCo check 輸出 |
+| 1 | 完整 `mvn -B clean test` 全綠（0 fail / 0 error / 0 skip，數量 ≥ 322 + 新增；**唯一允許的 skip**：`RetrievalEvaluationTest`，需 `-Drag.eval=true` 與本機 Ollama 才執行，由 RAG R1 合併帶入、在 advanced-v2 上同樣 skip——2026-12-05 C 階段修訂，見 §12），且 JaCoCo `check-core-services`（`OrderService`、`OrderTransactionService`、`StockCacheService`、`ProductService` 行覆蓋 ≥ 80%）通過 | Surefire 摘要 + JaCoCo check 輸出 |
 | 2 | Vitest 不受影響：8 files / 91 tests；`vite build` 成功；前端目錄 `git diff` 為空 | 輸出 + diff |
 | 3 | 兩個映像（backend、frontend）過 Trivy 0.74.0（CI 旗標）exit 0 | 掃描輸出；後端**不靠** Spring 例外 |
 | 4 | `.trivyignore.yaml` 刪除 CVE-2026-47884、CVE-2026-47890 兩條；其餘條目與檔頭仍合法；`check-trivy-expiry.sh` exit 0 | diff + 腳本輸出 |
@@ -416,3 +417,48 @@ PR #28 寫於 11/26，之後 advanced-v2 多了 20 多個 commit（demo compose�
 
 1. **Codex C 階段獨立審查**：未開始。12/10 判準 #3 要求 12/10 前完成。
 2. Caddy CVE-2026-78661 與 Spring 例外同一天（12/14）到期，這是 task 087 的範圍，本分支不處理；但 PR #28 合併後，CI 的映像 gate 只剩這一條例外。
+
+## 12. C 階段：Codex 獨立審查（2026-12-05）
+
+工具：claudex-loop 2.1.0 `inspect` 模式（runner 校驗結構化結果、綁定 diff 指紋）。Coordinator：Claude Code；inspector：Codex CLI 0.174.0，**全新 session、read-only sandbox**（client 端記錄 `gpt-6.2-sol` / high，模型為 CLI 預設、非指定）。範圍：`f678fe6`（與 `origin/advanced-v2` 的 merge-base）→ `2eec09f`，51 檔。審查紀錄與原始結果放在 repo 外，不 commit。
+
+### 第 1 輪：REVISE（0 high / 2 medium / 2 low）
+
+| ID | 發現 | Coordinator 驗證 | 處置 |
+|---|---|---|---|
+| 088-JSON-01（low） | `CartController` 的 `int quantity` 收到 `null`，Jackson 3 在反序列化就拒絕，回通用訊息 | **確認且更廣**：以 `jackson-databind` 2.21.8 / 3.1.8 實測 `record(int quantity)`，`{"quantity":null}` 與 `{}`（缺欄位）在 J2 都變 0 再被 `@Positive` 擋（`quantity：購物車數量必須大於 0`），在 J3 都是 `MismatchedInputException`（`FAIL_ON_NULL_FOR_PRIMITIVES` 預設改 true）→ `handleNotReadable` 的「請求格式錯誤或欄位值不合法」。仍是 400，只有訊息變。盤點 24 種 `@RequestBody`：只有 `AddItemRequest`、`QuantityRequest` 用 primitive，其他皆 boxed。B-6 的 JSON 契約清單沒有 null 數量的請求，所以沒抓到 | **已修**：兩個 record 改 `@NotNull @Positive Integer`（訊息與 3.5.16 一致）；`CartIntegrationTest` 新增 `nullOrMissingQuantityGetsQuantityValidationMessageOnBothEndpoints`（null / 缺欄位 / 0 × 兩端點，斷言 400 與完整訊息、購物車數量不變）。**紅燈證明**：controller 還原舊寫法時此測試紅（實際訊息為通用訊息），套回後綠 |
+| 088-ACCEPT-01（medium） | §6 #1 要求 0 skip，實際 1 skip | 確認：`RetrievalEvaluationTest` 需 `-Drag.eval=true` + Ollama，R1 合併帶入，advanced-v2 上同樣 skip | **修訂 §6 #1**：明列為唯一允許的 skip（owner 於本 session 同意） |
+| 088-ACCEPT-02（medium） | 最終 revision 的 JDK 17 CI 與兩個映像掃描未驗證 | **駁回**：GitHub Actions run `47506166121`（head `2eec09f`，pull_request）六個 check 全綠；`backend-test` 為 `java-version: '17'`；`docker-build` 的 backend／frontend 兩個映像掃描步驟皆 success。inspector 當時讀不到 PR 頁面 | 不改；以本列記錄證據 |
+| 088-PLAN-01（low） | §4.2／B-7 把 Jackson 3 的釘版也對到 `jackson-2-bom.version` | 確認（與 §4.1 自相矛盾） | **已修** §4.2、B-7：Jackson 2 → `jackson-2-bom.version`，Jackson 3 → `jackson-bom.version`；實務無影響（Trivy 對兩者皆 0 發現） |
+
+inspector 自述限制：靜態審查；讀不到 Trivy 原始輸出、Flyway 紅燈 log、JSON 契約腳本；時間戳數值被遮蔽，時間欄位一致性證據有限。
+
+### 修正後驗證（本機 JDK 21.0.10、Docker 29.8.0）
+
+| 項目 | 結果 |
+|---|---|
+| `CartIntegrationTest` | 5/5（新增 1） |
+| 紅燈 | 還原 controller → 新測試 1 failure（`$.message` 為通用訊息）；套回 → 綠 |
+| `mvn -B clean test`（不跳 JaCoCo） | **388 tests／0 fail／0 error／1 skip**（`RetrievalEvaluationTest`），`All coverage checks have been met`，6:38 |
+
+### 第 2 輪：REVISE（0 high / 2 medium / 1 low）
+
+全新 Codex session，範圍 `f678fe6` → `2eec09f` 加上第 1 輪的未 commit 修正。第 1 輪四條未再提出。
+
+| ID | 發現 | Coordinator 驗證 | 處置 |
+|---|---|---|---|
+| 088-JSON-02（medium） | Jackson 3 把單一 JSON 字串讀取上限從 2000 萬字元放大到 1 億；`POST /api/support/ask` 免登入，`@Size(500)` 要等整個字串讀進記憶體才檢查；Caddy 沒限 body；backend `mem_limit: 1g` | **確認**：`StreamReadConstraints.defaults().getMaxStringLength()` 在 jackson-core 2.21.7 = 20,000,000、3.1.8 = 100,000,000；`application.yml` 原本無覆寫；`frontend/Caddyfile` 只有 `reverse_proxy`。另發現 springdoc 帶入 `jackson-dataformat-yaml`，MVC 因此多註冊一個 YAML converter，其 mapper 不吃 `spring.jackson.*`（仍是 1 億），但實測 snakeyaml-engine 3.0.1 對單一 YAML 文件有 3,145,728 code points 上限（4M 字串即 `JacksonYAMLParseException`），不構成放大路徑 | **已修**：`application.yml` 設 `spring.jackson.factory.constraints.read.max-string-length: 20000000`（回到 3.5.16 行為）；新增 `JacksonReadConstraintsTest`，斷言 MVC 中所有讀 `application/json` 的 Jackson converter 與 `JsonMapper` bean 的上限皆為 2000 萬。**紅燈**：拿掉設定 → `expected 20000000 but was 100000000`。Caddy `request_body max_size` 屬部署層，不在 088 範圍 |
+| 088-ACCEPT-03（medium） | §12 引用的 CI run 是 `2eec09f`，不含修正 | 確認（當時尚未 commit） | **處理**：修正 commit 後於 PR #28 重跑 CI，run id 記在下方 |
+| 088-LOG-01（low） | `ProdJsonLoggingTest` 只取第一個符合的行，多一個純文字 appender 不會被抓到 | 確認：`findFirst()`，未斷言總行數 | **已修**：斷言兩次 log 呼叫只產生 2 行非空輸出，且每行都能解析成 JSON object。**紅燈**：測試中多印一行純文字 → `Expected size: 2 but was: 3` |
+
+### 第 2 輪修正後驗證
+
+| 項目 | 結果 |
+|---|---|
+| `JacksonReadConstraintsTest`、`ProdJsonLoggingTest` | 各 1/1；兩者紅燈證明如上表 |
+| `mvn -B clean test`（不跳 JaCoCo） | **389 tests／0 fail／0 error／1 skip**（`RetrievalEvaluationTest`），`All coverage checks have been met`，6:22（JDK 21.0.10） |
+| PR #28 CI | 本修正 push 後跑完再補記 run id（下一筆 docs commit） |
+
+### 第 3 輪
+
+超出 claudex-loop 預設的 2 輪 inspection 預算，owner 於本 session 明確同意追加。全新 Codex session，範圍 `f678fe6` → 含本節的 HEAD；結果見 PR #28。

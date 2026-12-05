@@ -90,6 +90,29 @@ class CartIntegrationTest extends AbstractMySqlIntegrationTest {
         assertThat(jdbc.queryForObject("SELECT quantity FROM shopping_cart", Integer.class)).isEqualTo(4);
     }
 
+    // Jackson 3 rejects null/missing primitives while reading the body; the quantity-specific validation
+    // message must survive the Boot 4 migration (task 088, Codex inspection 088-JSON-01).
+    @Test
+    void nullOrMissingQuantityGetsQuantityValidationMessageOnBothEndpoints() throws Exception {
+        String token = register("cart-null-quantity@example.com");
+        long itemId = add(token, "P001", 1, 1);
+        String expected = "quantity：購物車數量必須大於 0";
+        for (String body : new String[]{"{\"productId\":\"P001\",\"quantity\":null}", "{\"productId\":\"P001\"}",
+                "{\"productId\":\"P001\",\"quantity\":0}"}) {
+            mvc.perform(post("/api/cart/add").header("Authorization", bearer(token))
+                            .contentType(MediaType.APPLICATION_JSON).content(body))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.message").value(expected));
+        }
+        for (String body : new String[]{"{\"quantity\":null}", "{}", "{\"quantity\":0}"}) {
+            mvc.perform(put("/api/cart/items/{id}", itemId).header("Authorization", bearer(token))
+                            .contentType(MediaType.APPLICATION_JSON).content(body))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.message").value(expected));
+        }
+        assertThat(jdbc.queryForObject("SELECT quantity FROM shopping_cart", Integer.class)).isEqualTo(1);
+    }
+
     @Test
     void checkoutUsesServerCartAndClearsOnlyAfterSuccessfulOrder() throws Exception {
         String token = register("cart-checkout@example.com");

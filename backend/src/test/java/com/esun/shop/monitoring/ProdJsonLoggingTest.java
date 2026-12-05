@@ -7,6 +7,7 @@ import ch.qos.logback.classic.LoggerContext;
 import ch.qos.logback.classic.util.LogbackMDCAdapter;
 import java.lang.reflect.Constructor;
 import java.util.Arrays;
+import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.boot.logging.LoggingInitializationContext;
@@ -53,6 +54,12 @@ class ProdJsonLoggingTest {
         }
 
         JsonMapper mapper = JsonMapper.builder().build();
+        // Codex 088-LOG-01: exactly the two events, each a whole JSON object. A second (plain-text) appender or a
+        // multi-line stack trace would add lines here even though jsonLineContaining() still finds its match.
+        List<String> lines = Arrays.stream(output.getAll().split("\\R")).filter(l -> !l.isBlank()).toList();
+        assertThat(lines).as("captured output:\n%s", output.getAll()).hasSize(2);
+        assertThat(lines).allSatisfy(l -> assertThat(mapper.readTree(l).isObject()).isTrue());
+
         JsonNode info = jsonLineContaining(output, mapper, "json-log-probe");
         assertThat(info.path("message").asString()).isEqualTo("json-log-probe");
         assertThat(info.path("level").asString()).isEqualTo("INFO");

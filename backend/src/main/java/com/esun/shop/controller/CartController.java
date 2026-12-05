@@ -9,6 +9,7 @@ import com.esun.shop.service.CartService;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Positive;
 import jakarta.validation.constraints.Size;
@@ -87,11 +88,15 @@ public class CartController {
         return (String) request.getAttribute("authenticatedEmail");
     }
 
+    // Integer + @NotNull, not int: Jackson 3 fails on null/missing primitives during deserialization
+    // (FAIL_ON_NULL_FOR_PRIMITIVES defaults to true), which would bypass Bean Validation and return the
+    // generic "malformed request" message. Keeps the quantity-specific 400 that Jackson 2 produced (task 088).
     public record AddItemRequest(
             @NotBlank @Size(max = 20) String productId,
-            @Positive(message = "購物車數量必須大於 0") int quantity) {}
+            @NotNull(message = "購物車數量必須大於 0") @Positive(message = "購物車數量必須大於 0") Integer quantity) {}
 
-    public record QuantityRequest(@Positive(message = "購物車數量必須大於 0") int quantity) {}
+    public record QuantityRequest(
+            @NotNull(message = "購物車數量必須大於 0") @Positive(message = "購物車數量必須大於 0") Integer quantity) {}
 
     public record CheckoutRequest(
             @NotBlank
