@@ -3,7 +3,11 @@
 Updated: 2026-11-16 (Phase 3.3 closeout PRs #17-#24 merged into advanced-v2; Phase 3.3 still not complete); Phase 4.#3 M0 merged via PR #14
 Baseline: advanced-v2 @ becec89 (merge of PR #14)
 
-## CI `deploy` job is now opt-in — 2026-11-29 (branch `chore/wrapup-t2-deploy-skip`, wrap-up T2; not merged)
+## Trivy exception CVE-2026-78661 (Caddy) renewed — 2026-11-26 (branch `chore/trivy-caddy-2026-11`, task 087; not merged, owner merges)
+
+A `--pull` rebuild of the frontend image still ships Caddy v2.11.9 (the newest release) with `golang.org/x/net` v0.60.0, and Trivy 0.74.0 still reports CVE-2026-78661 (fixed in 0.62.0; Caddy `master` has 0.62.0 but no release does). The exception was therefore **renewed** from 2026-11-30 to **2026-12-14**, the same date as the two Spring `spring-webmvc` entries, with the same not-reachable reasoning (only `.trivyignore.yaml` changed; the Spring entries, Dockerfile, Caddyfile, pom.xml and ci.yml are untouched). Local Trivy 0.74.0: new config exit 0; same config minus this entry exit 1 (CVE-2026-78661); `check-trivy-expiry.sh` exit 0, 3 entries ok. Next: rebuild before 2026-12-14 and delete the entry if a Caddy release with x/net >= 0.62.0 exists. Evidence: `docs/tasks/087-trivy-caddy-2026-11.md`.
+
+## CI `deploy` job is now opt-in — 2026-11-29 (wrap-up T2, merged via PR #31; verified on GitHub: `deploy` shows as skipped)
 
 The last advanced-v2 run was red only because `deploy` failed its own check ("the production Environment needs DEPLOY_SSH_KEY and DEPLOY_HOST … DEPLOY_KNOWN_HOSTS"): no VM exists, so every push to advanced-v2 ended red although the seven other jobs were green. `deploy` now has `vars.DEPLOY_ENABLED == 'true'` in its `if`, so it is skipped (not failed) while the repository variable is unset; the repo currently has no variables. **When the VM exists:** set the repository variable `DEPLOY_ENABLED=true` alongside the production Environment's `DEPLOY_*` values. Verified: actionlint clean (Docker `rhysd/actionlint`); not verified on GitHub Actions (needs a push to advanced-v2).
 
