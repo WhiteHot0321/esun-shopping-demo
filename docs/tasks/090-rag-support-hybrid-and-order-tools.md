@@ -1,6 +1,6 @@
 # 090 — Support assistant: hybrid retrieval over policies + order-status tools
 
-Date: 2026-12-05 (Asia/Taipei). Status: **design approved by the owner, not started.** Baseline: `advanced-v2` @ `b2acf71`.
+Date: 2026-12-05 (Asia/Taipei). Status: **design approved by the owner; R1 implemented (branch `claude/rag-r1-hybrid-retrieval-2075a2`, PR pending review), R2/R3 not started.** Baseline: `advanced-v2` @ `b2acf71`.
 This is the optional item from the wrap-up plan ("訂單客服 RAG"); it is new functionality, not part of the wrap-up criteria.
 
 ## Goal
@@ -76,6 +76,67 @@ Extend the existing product Q&A (`POST /api/support/ask`) into a customer-servic
 | **R3** frontend + README + live check | Small | Vitest for the chat component; a recorded live run with `qwen3:8b` + `bge-m3` (answers, latency, VRAM) |
 
 Each phase gets its own branch and PR into `advanced-v2`.
+
+## R1 result (2026-12-05)
+
+### What was built
+
+- **Policies:** `backend/src/main/resources/support/policies/{returns,shipping,payment,warranty,invoice}.md`, rewritten from the FAQ
+  in `DB/04_faq.sql` and marked `（範例）`. `PolicyCorpus` splits each file at `##`; the chunk id is `<file>-<section number>`
+  (e.g. `returns-3`, ≤ 20 chars to fit `source_id`), the content is `<title>｜<heading>\n<body>`, and text before the first `##`
+  (the sample notice) is not indexed. A malformed file fails startup. 16 chunks.
+- **Schema (additive):** Flyway `V3__rag_policy_source.sql` and legacy `DB/17_rag_policy_source.sql` (idempotent) both append
+  `'policy'` to `doc_embedding.source_type` and add `embed_model VARCHAR(100) NULL` (NULL = written before R1, so re-embedded).
+  `FlywayAdoptionIntegrationTest` now also builds the full legacy chain 01–17 and checks that its `doc_embedding` and member-admin
+  columns equal Flyway V1–V3's; the V1 adoption fingerprint is unchanged (01–15 were not touched).
+- **Embedding-model guard:** every upsert stores `LlmClient.embedModel()`. At startup `EmbeddingIndexRunner` re-embeds a row when it is
+  missing, its model differs or is unknown, its text changed, or its source row is newer; policy rows whose chunk no longer exists
+  are deleted. `RetrievalService` (renamed from `VectorSearchService`) leaves rows of another model out of vector search (they still
+  take part in BM25), skips any vector whose dimension differs from the query's, and `cosineSimilarity` now throws on a dimension
+  mismatch instead of comparing the first `min(a, b)` components.
+- **BM25:** `TextTokenizer` (NFKC; CJK runs → overlapping bigrams, one-character runs kept; Latin/digit runs → lower-cased words) and
+  `Bm25Index` (k1 = 1.2, b = 0.75, IDF `ln(1 + (N − df + 0.5)/(df + 0.5))` so very common terms never get a negative weight),
+  rebuilt with the vector cache on every reload. No new dependency.
+- **Fusion:** `ReciprocalRankFusion`, Σ 1/(60 + rank) over the top 20 of each retriever, ties broken by best single rank;
+  `llm.rag.mode` / `RAG_MODE` = `hybrid` (default) | `vector` | `bm25`, invalid values fail at startup. The API field
+  `sources[].similarity` keeps its name and now carries the active mode's score.
+- **Models:** defaults `qwen3:8b` + `bge-m3` in `application.yml`, `.env.example`, `.env.prod.example`, `docker-compose.prod.yml`, the
+  Ollama health check, README and the manual testing guide; chat requests send `"think": false`.
+- **Tests:** unit tests for the tokenizer, BM25 (including the exact formula), RRF, the model/dimension guard and the three modes,
+  the re-embedding rule, policy chunking (and that `eval.json` only names existing chunks); `SupportServiceTest` covers policy titles; `EmbeddingIndexServiceTest` covers storing the model and swallowing a DB error on upsert;
+  `DocEmbeddingRepositoryIntegrationTest` runs against the legacy chain with `17_*.sql`. The test config now sets
+  `llm.indexing.enabled=false` so the suite no longer calls whatever Ollama happens to run on the developer's machine at startup.
+
+### Backend suite (`cd backend && mvn test`, Docker Desktop, local)
+
+| run | test classes | tests | failures | errors | skipped |
+|---|---|---|---|---|---|
+| before R1 (`7b7a04b`) | 60 | 338 | 0 | 0 | 0 |
+| after R1 | 69 | 380 | 0 | 0 | 1 (`RetrievalEvaluationTest`, needs `-Drag.eval=true`) |
+
+### Evaluation (real Ollama 0.40.21, `bge-m3`, RTX 3060 Ti)
+
+Golden set `backend/src/test/resources/support/eval.json`: 20 paraphrased questions (17 policy/FAQ, 3 product), each listing every
+source that answers it. Corpus: 3 products + 10 FAQ + 16 policy chunks = 29 documents. Run (local only, skipped in CI):
+
+```
+cd backend
+mvn test -Drag.eval=true -Dtest=RetrievalEvaluationTest -Djacoco.skip=true   # report: target/rag-eval-report.md
+```
+
+| mode | recall@4 | MRR@10 | questions with no relevant source in top 4 |
+|---|---|---|---|
+| hybrid | 0.808 | 0.803 | q02, q07 |
+| vector | 0.983 | 1.000 | – |
+| bm25 | 0.608 | 0.629 | q01, q02, q06, q07, q10 |
+
+**Reading:** on this corpus `bge-m3` alone is almost perfect, and hybrid is *worse* than vector. The cause is structural, not a bug:
+with 29 documents and 20 candidates per retriever, the vector list contains nearly every document, so any document BM25 also returns
+gets two RRF terms and outranks the vector top hit that BM25 missed (q01: `faq:7` is BM25 #4 and somewhere in the vector top 20, so it
+beats `faq:1`, vector #1). BM25 with character bigrams is weak on paraphrases (q06 "寄出" vs "出貨", q07 "日本" vs "海外"), and the questions
+were deliberately written as paraphrases, which favours the embedding model. Whether the default should stay `hybrid` (as designed),
+become `vector`, or hybrid be tuned (fewer candidates per retriever, weighted RRF) is an open owner decision; R1 keeps the designed
+default.
 
 ## Out of scope
 
