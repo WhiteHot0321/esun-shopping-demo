@@ -33,6 +33,8 @@ import java.io.IOException;
  *    webhooks: authenticated by their signature/CheckMacValue instead of a JWT), GET /api/products/available, GET /api/products/{id}/recommendations (aggregate-only), POST /api/support/ask,
  *    GET /uploads/products/{uuid}.{jpg|png|webp} (product images shown in the public catalog),
  *    GET /v3/api-docs and /swagger-ui (API documentation, removable with API_DOCS_ENABLED=false)
+ *    (POST /api/support/ask is public with optional authentication: when an Authorization header is present it is
+ *    validated exactly like a protected route's and an invalid one is 401; see {@code isOptionalAuthRoute})
  *    (a shopper must be able to browse, ask product questions, log in, and recover a
  *    forgotten password before they have a token).
  *  - Protected: POST /api/products, POST /api/orders, POST /api/auth/change-password
@@ -57,14 +59,33 @@ public class JwtAuthFilter extends OncePerRequestFilter {
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain filterChain)
             throws ServletException, IOException {
         if (isPublic(request)) {
+            if (isOptionalAuthRoute(request) && request.getHeader("Authorization") != null) {
+                // Task 090 R2: the support assistant is public, but a caller that does present credentials must
+                // present valid ones - they decide whose orders the assistant may read. Same checks as protected
+                // routes; an invalid token is 401 (not a silent downgrade to anonymous) so the frontend logs out.
+                if (!authenticate(request, response)) {
+                    return;
+                }
+            }
             filterChain.doFilter(request, response);
             return;
         }
 
+        if (!authenticate(request, response)) {
+            return;
+        }
+        filterChain.doFilter(request, response);
+    }
+
+    /**
+     * Validates the Bearer token and, on success, sets {@code authenticatedEmail}/{@code authenticatedRole}.
+     * On failure it has already written the 401 response and returns false.
+     */
+    private boolean authenticate(HttpServletRequest request, HttpServletResponse response) throws IOException {
         String header = request.getHeader("Authorization");
         if (header == null || !header.startsWith(BEARER_PREFIX)) {
             unauthorized(response, "缺少登入憑證");
-            return;
+            return false;
         }
 
         String token = header.substring(BEARER_PREFIX.length());
@@ -78,17 +99,21 @@ public class JwtAuthFilter extends OncePerRequestFilter {
             if (state == null || state.status() != Member.Status.ACTIVE
                     || identity.tokenVersion() == null || identity.tokenVersion() != state.tokenVersion()) {
                 unauthorized(response, "登入憑證已失效，請重新登入");
-                return;
+                return false;
             }
             request.setAttribute("authenticatedEmail", identity.email());
             request.setAttribute("authenticatedRole", identity.role());
+            return true;
         } catch (JwtException | IllegalArgumentException ex) {
             log.warn("JWT 驗證失敗: {}", ex.getMessage());
             unauthorized(response, "登入憑證無效或已過期");
-            return;
+            return false;
         }
+    }
 
-        filterChain.doFilter(request, response);
+    /** Public routes whose behaviour depends on who is asking when a token is presented (task 090 R2). */
+    private static boolean isOptionalAuthRoute(HttpServletRequest request) {
+        return HttpMethod.POST.matches(request.getMethod()) && "/api/support/ask".equals(request.getRequestURI());
     }
 
     private boolean isPublic(HttpServletRequest request) {
