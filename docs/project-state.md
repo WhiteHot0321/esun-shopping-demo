@@ -3,18 +3,20 @@
 Updated: 2026-11-16 (Phase 3.3 closeout PRs #17-#24 merged into advanced-v2; Phase 3.3 still not complete); Phase 4.#3 M0 merged via PR #14
 Baseline: advanced-v2 @ becec89 (merge of PR #14)
 
-## Support RAG R1: hybrid retrieval + policies + embedding-model guard — 2026-12-05 (branch `claude/rag-r1-hybrid-retrieval-2075a2`, task 090; not merged, owner merges)
+## Support RAG R1: hybrid retrieval + policies + embedding-model guard — 2026-12-05 (branch `claude/rag-r1-hybrid-retrieval-2075a2`, PR #37, task 090; not merged, owner merges)
 
 Policy Markdown (`backend/src/main/resources/support/policies/*.md`, sample content from the FAQ) becomes a third retrieval source
 `policy`; Flyway `V3` + legacy `DB/17_rag_policy_source.sql` (additive) add the ENUM value and `doc_embedding.embed_model`. Fixed the
 latent defect where `cosineSimilarity` compared vectors of different models/dimensions over `min(a, b)` components: rows of another
 model are re-embedded at startup and left out of vector search meanwhile, mismatched dimensions are never compared.
-`VectorSearchService` → `RetrievalService` with in-process BM25 (CJK bigrams, k1 1.2, b 0.75) and RRF (k 60, top 20 each);
-`llm.rag.mode` = hybrid (default) | vector | bm25. Defaults are now `qwen3:8b` (`think: false`) + `bge-m3`. Test config disables the
-startup indexer so the suite does not depend on a local Ollama. `mvn test`: before 338 tests / 0 failures; after 380 tests /
-0 failures / 1 skipped (local-only eval). Offline eval on real Ollama (20 questions, 29 docs): **vector recall@4 0.983, MRR@10 1.000;
-hybrid 0.808 / 0.803; bm25 0.608 / 0.629** — hybrid loses to vector on this small corpus because the 20-candidate vector list covers
-almost every document, so BM25 noise gets two RRF terms (details in task 090). Default mode choice is open for the owner.
+`VectorSearchService` → `RetrievalService` with in-process BM25 (CJK bigrams, k1 1.2, b 0.75) and weighted RRF
+(`llm.rag.hybrid.candidates` / `rrf-k` / `bm25-weight`). Defaults are now `qwen3:8b` (`think: false`) + `bge-m3`. Test config disables
+the startup indexer so the suite does not depend on a local Ollama. `mvn test`: before 338 tests / 0 failures; after 384 tests / 0 failures / 1 skipped (local-only eval).
+Offline eval on real Ollama (30 questions: 20 semantic + 10 keyword, 29 docs; owner decision C = add keyword questions and tune):
+**vector recall@4 0.989, MRR@10 1.000**; bm25 0.739 / 0.753; hybrid as designed (top 20, k 60, equal weights) 0.872 / 0.869; best tuned
+hybrid of a fixed 12-variant grid (top 5, k 60, BM25 weight 0.5) 0.989 / 0.983. By the owner's rule (hybrid must match vector on
+recall and MRR) **the default `llm.rag.mode` is `vector`**; hybrid (tuned knobs as defaults) and bm25 stay selectable. bge-m3 already
+scores 1.000 on the keyword questions, so BM25 has nothing to add on this corpus; re-evaluate when the corpus grows. Tables in task 090.
 **Existing dev databases** (named volume already initialised) must run `DB/17_rag_policy_source.sql` once by hand; until then
 indexing is skipped with a warning (missing `embed_model` column) and the assistant answers without retrieved context.
 

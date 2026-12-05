@@ -1,6 +1,6 @@
 # 090 — Support assistant: hybrid retrieval over policies + order-status tools
 
-Date: 2026-12-05 (Asia/Taipei). Status: **design approved by the owner; R1 implemented (branch `claude/rag-r1-hybrid-retrieval-2075a2`, PR pending review), R2/R3 not started.** Baseline: `advanced-v2` @ `b2acf71`.
+Date: 2026-12-05 (Asia/Taipei). Status: **design approved by the owner; R1 implemented (branch `claude/rag-r1-hybrid-retrieval-2075a2`, PR #37, not merged; default retrieval mode `vector` after the evaluation below), R2/R3 not started.** Baseline: `advanced-v2` @ `b2acf71`.
 This is the optional item from the wrap-up plan ("訂單客服 RAG"); it is new functionality, not part of the wrap-up criteria.
 
 ## Goal
@@ -97,9 +97,10 @@ Each phase gets its own branch and PR into `advanced-v2`.
 - **BM25:** `TextTokenizer` (NFKC; CJK runs → overlapping bigrams, one-character runs kept; Latin/digit runs → lower-cased words) and
   `Bm25Index` (k1 = 1.2, b = 0.75, IDF `ln(1 + (N − df + 0.5)/(df + 0.5))` so very common terms never get a negative weight),
   rebuilt with the vector cache on every reload. No new dependency.
-- **Fusion:** `ReciprocalRankFusion`, Σ 1/(60 + rank) over the top 20 of each retriever, ties broken by best single rank;
-  `llm.rag.mode` / `RAG_MODE` = `hybrid` (default) | `vector` | `bm25`, invalid values fail at startup. The API field
-  `sources[].similarity` keeps its name and now carries the active mode's score.
+- **Fusion:** `ReciprocalRankFusion`, Σ w/(k + rank), ties broken by best single rank. Knobs in `llm.rag.hybrid`:
+  `candidates` (per retriever), `rrf-k`, `bm25-weight` (vector weight 1), defaults 5 / 60 / 0.5 from the evaluation; the design's
+  20 / 60 / 1.0 is `HybridSettings.DESIGN_DEFAULT`. `llm.rag.mode` / `RAG_MODE` = `vector` (default after the evaluation) | `hybrid` |
+  `bm25`; invalid values fail at startup. The API field `sources[].similarity` keeps its name and carries the active mode's score.
 - **Models:** defaults `qwen3:8b` + `bge-m3` in `application.yml`, `.env.example`, `.env.prod.example`, `docker-compose.prod.yml`, the
   Ollama health check, README and the manual testing guide; chat requests send `"think": false`.
 - **Tests:** unit tests for the tokenizer, BM25 (including the exact formula), RRF, the model/dimension guard and the three modes,
@@ -112,17 +113,23 @@ Each phase gets its own branch and PR into `advanced-v2`.
 | run | test classes | tests | failures | errors | skipped |
 |---|---|---|---|---|---|
 | before R1 (`7b7a04b`) | 60 | 338 | 0 | 0 | 0 |
-| after R1 | 69 | 380 | 0 | 0 | 1 (`RetrievalEvaluationTest`, needs `-Drag.eval=true`) |
+| after R1 round 1 | 69 | 380 | 0 | 0 | 1 (`RetrievalEvaluationTest`, needs `-Drag.eval=true`) |
+| after R1 round 2 (tuning, default `vector`) | 69 | 384 | 0 | 0 | 1 (same) |
 
 ### Evaluation (real Ollama 0.40.21, `bge-m3`, RTX 3060 Ti)
 
-Golden set `backend/src/test/resources/support/eval.json`: 20 paraphrased questions (17 policy/FAQ, 3 product), each listing every
-source that answers it. Corpus: 3 products + 10 FAQ + 16 policy chunks = 29 documents. Run (local only, skipped in CI):
+Golden set `backend/src/test/resources/support/eval.json`: 30 questions, each listing every source that answers it and tagged with a
+type: 20 **semantic** questions (`q..`, paraphrases of the FAQ/policy text) and 10 **keyword** questions (`k..`, short queries reusing
+exact terms, numbers or product names from the corpus, e.g. `osii 按摩椅`, `退款 5-7 個工作天`, `離島配送`). Terms that do not occur in
+the corpus at all (e.g. 鑑賞期, 發票載具) were left out: they cannot exercise keyword matching. Corpus: 3 products + 10 FAQ + 16 policy
+chunks = 29 documents. Run (local only, skipped in CI; ~1 minute):
 
 ```
 cd backend
 mvn test -Drag.eval=true -Dtest=RetrievalEvaluationTest -Djacoco.skip=true   # report: target/rag-eval-report.md
 ```
+
+**Round 1** (first 20 semantic questions, design settings: top 20 each, k 60, equal weights):
 
 | mode | recall@4 | MRR@10 | questions with no relevant source in top 4 |
 |---|---|---|---|
@@ -130,13 +137,43 @@ mvn test -Drag.eval=true -Dtest=RetrievalEvaluationTest -Djacoco.skip=true   # r
 | vector | 0.983 | 1.000 | – |
 | bm25 | 0.608 | 0.629 | q01, q02, q06, q07, q10 |
 
-**Reading:** on this corpus `bge-m3` alone is almost perfect, and hybrid is *worse* than vector. The cause is structural, not a bug:
-with 29 documents and 20 candidates per retriever, the vector list contains nearly every document, so any document BM25 also returns
-gets two RRF terms and outranks the vector top hit that BM25 missed (q01: `faq:7` is BM25 #4 and somewhere in the vector top 20, so it
-beats `faq:1`, vector #1). BM25 with character bigrams is weak on paraphrases (q06 "寄出" vs "出貨", q07 "日本" vs "海外"), and the questions
-were deliberately written as paraphrases, which favours the embedding model. Whether the default should stay `hybrid` (as designed),
-become `vector`, or hybrid be tuned (fewer candidates per retriever, weighted RRF) is an open owner decision; R1 keeps the designed
-default.
+Hybrid lost because of the candidate depth, not a bug: with 29 documents and 20 candidates per retriever the vector list contains
+nearly every document, so any document BM25 also returns gets two RRF terms and outranks the vector top hit that BM25 missed (q01:
+`faq:7` is BM25 #4 and somewhere in the vector top 20, so it beats `faq:1`, vector #1). BM25 with character bigrams is also weak on
+paraphrases (q06 寄出 vs 出貨, q07 日本 vs 海外).
+
+**Round 2** (owner decision C, 2026-12-05): add keyword questions, then tune hybrid with a small grid fixed before the run: candidates per
+retriever 20 / 10 / 5 × RRF k 60 / 10 × BM25 weight 1.0 / 0.5 (12 variants), with no per-question tuning. All variants were run in one
+pass against the same index (recall@4 / MRR@10):
+
+| variant | all recall | all MRR | keyword recall | keyword MRR | semantic recall | semantic MRR | misses (top 4) |
+|---|---|---|---|---|---|---|---|
+| **vector** | **0.989** | **1.000** | 1.000 | 1.000 | 0.983 | 1.000 | – |
+| bm25 | 0.739 | 0.753 | 1.000 | 1.000 | 0.608 | 0.629 | q01, q02, q06, q07, q10 |
+| hybrid c20 k60 w1.0 (design) | 0.872 | 0.869 | 1.000 | 1.000 | 0.808 | 0.803 | q02, q07 |
+| hybrid c20 k60 w0.5 | 0.872 | 0.885 | 1.000 | 1.000 | 0.808 | 0.828 | q02, q07 |
+| hybrid c20 k10 w1.0 | 0.872 | 0.869 | 1.000 | 1.000 | 0.808 | 0.803 | q02, q07 |
+| hybrid c20 k10 w0.5 | 0.950 | 0.958 | 1.000 | 1.000 | 0.925 | 0.938 | – |
+| hybrid c10 k60 w1.0 | 0.950 | 0.942 | 1.000 | 1.000 | 0.925 | 0.913 | – |
+| hybrid c10 k60 w0.5 | 0.950 | 0.958 | 1.000 | 1.000 | 0.925 | 0.938 | – |
+| hybrid c10 k10 w1.0 | 0.950 | 0.942 | 1.000 | 1.000 | 0.925 | 0.913 | – |
+| hybrid c10 k10 w0.5 | 0.950 | 0.958 | 1.000 | 1.000 | 0.925 | 0.938 | – |
+| hybrid c5 k60 w1.0 | 0.978 | 0.967 | 1.000 | 1.000 | 0.967 | 0.950 | – |
+| **hybrid c5 k60 w0.5** (best hybrid) | **0.989** | **0.983** | 1.000 | 1.000 | 0.983 | 0.975 | – |
+| hybrid c5 k10 w1.0 | 0.978 | 0.967 | 1.000 | 1.000 | 0.967 | 0.950 | – |
+| hybrid c5 k10 w0.5 | 0.989 | 0.983 | 1.000 | 1.000 | 0.983 | 0.975 | – |
+
+**Decision (owner's rule):** keep `hybrid` only if the best tuned hybrid is ≥ vector on overall recall@4 **and** MRR and not more than
+~0.02 worse on the semantic subset; otherwise default to `vector`. The best hybrid (c5, w0.5; k 60 and 10 tie) equals vector on recall@4
+(0.989) but is lower on MRR (0.983 vs 1.000, semantic MRR 0.975 vs 1.000, i.e. 0.025 worse), so **the default is now `vector`**.
+`hybrid` and `bm25` stay selectable with `RAG_MODE`; the hybrid knobs default to the best variant (`llm.rag.hybrid.candidates` 5,
+`rrf-k` 60, `bm25-weight` 0.5, env `RAG_HYBRID_*`).
+
+**Why BM25 does not help here:** `bge-m3` already scores 1.000 on the keyword questions, so there is nothing for BM25 to recover, while
+on paraphrases BM25 only adds noise. Shrinking the candidate depth and halving BM25's weight removes most of that noise but cannot beat
+an already-perfect first rank. Caveats: the corpus (29 documents) and question set are small and written by the implementer, so the
+differences come from a handful of questions. Hybrid should be re-evaluated when the corpus grows or gains content that embeddings
+handle poorly (SKUs, model numbers, codes not seen in training), which is where keyword matching usually pays off.
 
 ## Out of scope
 
