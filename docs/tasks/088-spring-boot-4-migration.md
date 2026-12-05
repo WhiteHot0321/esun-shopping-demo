@@ -356,9 +356,9 @@ Date: 2026-11-26 (Asia/Taipei)。Executor: Claude Code（單一寫入者）。Br
 | 7 | `ProductionProfileIntegrationTest` | 6/6，含 Prometheus scrape、管理埠隔離 |
 | 8 | Flyway 接線測試 + 紅燈 | 綠燈 2/2。**紅燈 ①**（照 §4.4 字面：移除 `spring-boot-starter-flyway`）：乾淨編譯直接失敗（`FlywayAdoptionConfiguration` 的 `org.springframework.boot.flyway.autoconfigure` 不存在）；增量編譯時兩個新測試都紅（`NoClassDefFoundError: ...FlywayMigrationStrategy`）。**紅燈 ②**（模擬真正靜默：starter 在，`-DargLine=-Dspring.autoconfigure.exclude=...FlywayAutoConfiguration`）：兩個測試都紅（空庫 case 在 `getBeansOfType(Flyway)` 斷言失敗；legacy case `flyway_schema_history` 不存在 → `BadSqlGrammar`）。pom 事後已還原（`git diff` 驗證） |
 | 9 | Retry | `OrderRetryTest` 6/6、`RealDeadlockRetryIntegrationTest` 1/1（20 個併發呼叫，真的死鎖）、`RedisUnavailableOrderIntegrationTest` 1/1。**R1 成立**：`getRetryCount()` 差值 = 2、`shop.orders.lock.retry` 差值 = 2.0、`...exhausted` 在耗盡情境 = 1.0、不可重試例外只計 1 次且保留原例外。**沒有走 R2** |
-| 10 | JSON 契約差異 | 3.5.16（`c32a123` 的 jar）與 4.1.3 各起一次（各自乾淨的 `mysql:8.0` + `backend/DB` initdb，Redis 關閉），25 個請求，`sort_keys` 後 diff：**狀態碼與 body 一致**。只遮蔽 token、訂單編號、時間戳的數字內容（保留時間戳格式形狀；小數秒位數也遮蔽，因為一次 `.99` vs `.999` 是尾端 0 被省略的取樣差異，不是版本差異） |
+| 10 | JSON 契約差異 | 3.5.16（`c32a123` 的 jar）與 4.1.3 各起一次（各自乾淨的 `mysql:8.0` + `backend/DB` initdb，Redis 關閉），25 個請求，`sort_keys` 後 diff：**狀態碼與 body 一致**。只遮蔽 token、訂單編號、時間戳的數字內容（保留時間戳格式形狀；小數秒位數也遮蔽，因為一次 `.99` vs `.999` 是尾端 0 被省略的取樣差異，不是版本差異）。此處遮蔽的時間戳值已於 §12 第 3 輪新增固定時間戳測試（`TimestampSerializationIntegrationTest`）。 |
 | 11 | `docker-compose.prod.yml` 整套本機起（隨機臨時密碼、`127.0.0.1:18088`、專案名 `b088smoke`） | `migrate` exit 0；backend healthy；管理埠 readiness `{"status":"UP"}`；Prometheus scrape 正常；Caddy 代理 `/api/products/available` 200；`/`=SPA；`/actuator/health` 經 edge 回 `text/html`（不是 actuator）；`/api/v3/api-docs` 401；backend 日誌為一行一個 JSON，OpenJDK 17.0.21。已 `down -v`，scratch 檔刪除 |
-| 12 | PR CI 六個 check、Codex C 階段 | 2026-11-26 `fc112de` 的 PR CI 全綠（JDK 17）；合併 advanced-v2 後見 §11。C 階段**未開始** |
+| 12 | PR CI 六個 check、Codex C 階段 | 2026-11-26 `fc112de` 的 PR CI 全綠（JDK 17）；合併 advanced-v2 後見 §11。C 階段已於 2026-12-05 完成，見 §12 |
 
 JSON 契約請求清單（皆 old==new）：商品列表、評論（空／有資料）、register、login（成功／錯誤 401）、profile、address 建立／列表、訂單建立（200）／驗證失敗（400）／列表／詳情／不存在（404）／無 token（401）、評論建立（201）、cart、malformed JSON（400）、admin login、admin 建商品與補貨、**audit-logs（含 `before`/`after` JSON 欄位，走 Jackson 3 的 repository 路徑）**、admin products／members／orders。**未涵蓋**：`/v3/api-docs` 輸出（springdoc 3 / swagger-core 3.0.0 的 spec 預期有差異，只由 `OpenApiDocsTest` 驗結構）、付款流程、優惠券、Redis 路徑、`spring.jackson.time-zone` 只間接由 `createdAt` 的格式與值驗證。
 
@@ -461,4 +461,23 @@ inspector 自述限制：靜態審查；讀不到 Trivy 原始輸出、Flyway �
 
 ### 第 3 輪
 
-超出 claudex-loop 預設的 2 輪 inspection 預算，owner 於本 session 明確同意追加。全新 Codex session，範圍 `f678fe6` → 含本節的 HEAD；結果見 PR #28。
+第 3 輪超出 claudex-loop 預設的 2 輪 inspection 預算，經 owner 同意追加。全新 Codex session `01a24639-4d70-7023-b4c4-2f1e176f4a0f`，範圍 `f678fe6` → `7159843`，判定 **REVISE（0 high / 1 medium / 3 low）**，前兩輪的發現均未再提出。
+
+| ID | 發現 | Coordinator 驗證 | 處置 |
+|---|---|---|---|
+| 088-ACCEPT-04（medium） | §6 的 JSON diff 遮蔽時間戳數字與小數秒位數 | 確認：既有比對無法偵測 `OrderView.createdAt`、`OrderView.TimelineEntry.createdAt` 與 `AuditLogEntry.createdAt` 的 8 小時偏移或精度差異 | **已修**：新增 `TimestampSerializationIntegrationTest`（固定時間戳貼近午夜、含 `.120` 尾端 0 與 `.999`，經真實 MySQL + MockMvc 斷言完整字串：`2026-03-04T23:59:58`、`…58.12`、`…59.999`、`…59.123`）。**兩版實跑**：4.1.3 為 1/1 綠；3.5.16（`f678fe6` 乾淨 worktree，只換 `AutoConfigureMockMvc` import、斷言不變）亦 1/1 綠，所以 Jackson 3 的 `LocalDateTime` 時間值與小數位數與 3.5.16 完全一致。（Codex 沙盒無 Docker 而未能實跑，由 coordinator 補跑。） |
+| 088-YAML-01（low） | `Accept: application/yaml` 的 `LocalDateTime` 從數字陣列變為 ISO-8601 字串 | 靜態核對 Spring MVC 的 YAML converter 與 Jackson 預設值，未經 HTTP 驗證。前端只使用 JSON，JSON 格式維持原樣 | 接受此 YAML 相容性變更並記錄於本節 |
+| 088-DOC-01（low） | `docs/project-state.md` 的最新摘要仍顯示 C 階段未開始 | 核對三輪檢查結果及 PR CI run `47520451868` | 已更新摘要與 CI 證據，PR #28 仍待 owner 合併 |
+| 088-DOC-02（low） | `README.md` 技術棧仍列 JUnit 5 | Spring Boot 4.1.3 BOM 管理 JUnit Jupiter 6.0.3 | 已改列 JUnit 6 |
+
+依 owner 決定，未執行第 4 輪 inspection。第 3 輪修正未由 Codex 獨立複檢。
+
+### 補充：獨立驗收發現 088-JSON-03（2026-12-05）
+
+另一個 Codex session（read-only、全新、針對 `007bb38`）獨立驗收 PR #28，Q1–Q7 通過，唯一標為 blocking 的是：
+
+| ID | 發現 | 驗證 | 處置 |
+|---|---|---|---|
+| 088-JSON-03 | Jackson 3 預設 `FAIL_ON_TRAILING_TOKENS=true`。`POST /api/payments/callback` 收到「合法簽章 JSON 後面多帶 ` {}`」時，3.5.16 讀第一個物件並驗簽，4.1.3 在讀 body 階段就拒絕，經 `GlobalExceptionHandler.handleNotReadable` 回 400。原本沒有測試固定此行為 | 以 `PaymentIntegrationTest#validlySignedCallbackWithTrailingJsonIsRejectedAndChangesNothing` 驗證（見下） | **Owner 決定：接受新的嚴格行為並補測試**（不放寬全域 Jackson 設定、不動驗簽與付款狀態規則、不動 ECPay 表單回呼）。該測試以既有 `signedBody(...)` 產生合法簽章 body，尾端加 ` {}`，斷言 400、payment 維持 `INITIATED`、訂單 `pay_status` 維持 0；同一 body 去掉尾端後回 200 並標為已付款，證明 400 只來自多餘 token |
+
+此項與第 3 輪的修正一樣，未由 Codex 複檢。
