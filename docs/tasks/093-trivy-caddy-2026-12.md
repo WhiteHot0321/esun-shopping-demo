@@ -32,6 +32,10 @@ Checked public sources only (GitHub API, Docker Hub API); no image was rebuilt.
 | Release outlook | milestone `v2.11.10` exists (open, 0 open / 18 closed issues, no due date); no date found |
 | NVD | not checked |
 
+Sources: <https://github.com/caddyserver/caddy/releases> (releases), <https://github.com/caddyserver/caddy/commit/31f9f0cb99491fdd1a27f82793b78d216c5b2a76> (fix on master),
+<https://github.com/caddyserver/caddy/milestone/97> (v2.11.10 milestone), `go.mod` at ref `v2.11.9` / `2.11` / `master` via the GitHub contents API,
+<https://github.com/advisories/GHSA-75pg-wvh3-34jr> (advisory), <https://hub.docker.com/_/caddy/tags> (tags and digests, via the Docker Hub API).
+
 Upstream has the fix but nothing shippable carries it, so the exception is **renewed, not deleted**: same scope (`usr/bin/caddy`), same
 not-reachable reasoning, `expired_at` 2026-12-14 -> **2026-12-28**, tracking pointer -> this file, header comment and statement record the
 2026-12-06 re-check. Only `.trivyignore.yaml` changed (plus this file, the task index and `docs/project-state.md`).
@@ -51,16 +55,22 @@ a Caddyfile parser rewrite.
 | `bash scripts/test/trivy-expiry.test.sh` | 29 passed, 0 failed | 29 passed, 0 failed |
 | `.trivyignore.yaml` parsed as YAML | — | 1 entry, `CVE-2026-78661`, `expired_at` 2026-12-28 |
 
-**Not verified:** Trivy was not run locally (the Docker daemon was not running) and the frontend image was not rebuilt, so "still reported"
+**Not verified:** NVD was not checked. Trivy was not run locally (the Docker daemon was not running) and the frontend image was not rebuilt, so "still reported"
 rests on upstream facts, not on a fresh scan; the two checks that matter (frontend image with the new file passes, and fails without the
 entry) are left to CI. `frontend/Caddyfile` has not changed since 2026-09-29, so the handler list behind the not-reachable argument is the
 one assessed in 087; which Caddy module calls the HTML parser is still unidentified.
 
 ## Trade-offs
 
-- Renewing keeps a HIGH finding accepted for 14 more days, availability only, in a handler set that does not parse HTML.
-- Alternatives not taken: `xcaddy` build pinned to x/net 0.62.0 (extra build stage, self-maintained binary); building from `master`
-  (176 unreleased commits); another tag (none carries the fix, `2.11.9-alpine` is the same digest).
+Options put to the owner, who chose **A** on 2026-12-06 (Asia/Taipei):
+
+- **A (chosen): renew to 2026-12-28.** Keeps a HIGH finding accepted for 14 more days, availability only, in a handler set that does not
+  parse HTML. Reachability is inferred from the handler list (`caddy adapt`), **not proven**: the Caddy module that calls the parser was
+  never identified. The expiry warning (from 2026-12-14) keeps the date visible.
+- **B: `xcaddy` build pinned to x/net 0.62.0.** Removes the exception but adds a build stage and a self-maintained binary, and the
+  Caddyfile behaviour would need re-validating.
+- **C: build from `master`.** 176 unreleased commits, including breaking changes and a Caddyfile lexer/parser rewrite.
+- **D: another tag.** None carries the fix; `2.11.9-alpine` is the same digest as `2-alpine`.
 
 ## Next step
 
