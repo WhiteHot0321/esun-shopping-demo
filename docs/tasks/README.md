@@ -102,3 +102,4 @@
 | [090-rag-support-hybrid-and-order-tools.md](090-rag-support-hybrid-and-order-tools.md) | 090 — Support assistant: hybrid retrieval over policies + order-status tools |
 | [091-rag-r2-order-tools-review-request.md](091-rag-r2-order-tools-review-request.md) | 091 — Review request: support order tools + optional auth on /api/support/ask (090 R2, critical) |
 | [092-timezone-taipei.md](092-timezone-taipei.md) | 092 — Taipei timezone for MySQL, JVM and JDBC (DB-default timestamps were 8 h early) |
+| [093-trivy-caddy-2026-12.md](093-trivy-caddy-2026-12.md) | 093 — Trivy exception CVE-2026-78661 (Caddy) renewed to 2026-12-28 (fix on Caddy master, not yet released) |
