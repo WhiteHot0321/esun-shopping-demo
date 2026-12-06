@@ -287,6 +287,8 @@ java -jar target/shopping-backend-1.0.0.jar
 
 用 IDE 啟動時，改在 Run Configuration 的環境變數中設定 `.env` 的內容（至少 `DB_PORT`、`DB_PASSWORD`）。
 
+後端啟動時會把 JVM 預設時區固定為 `Asia/Taipei`（`EsunShoppingApplication`），Maven、`java -jar`、IDE 與 Compose 行為一致，不受主機時區影響；MySQL 端請使用 `--default-time-zone=+08:00`（本專案的 compose 已設定）。若你自備 MySQL，沒有這個旗標時，資料庫預設時間（訂單、歷程等）會是 UTC。
+
 後端預設：
 
 http://localhost:8080
