@@ -175,10 +175,11 @@ an already-perfect first rank. Caveats: the corpus (29 documents) and question s
 differences come from a handful of questions. Hybrid should be re-evaluated when the corpus grows or gains content that embeddings
 handle poorly (SKUs, model numbers, codes not seen in training), which is where keyword matching usually pays off.
 
-## R2 result (2026-12-05) — implemented, **awaiting independent Codex review** (`docs/tasks/091-rag-r2-order-tools-review-request.md`)
+## R2 result (2026-12-05) — merged (PR #38, `b167aac`) after independent Codex review (`docs/tasks/091-rag-r2-order-tools-review-request.md`)
 
 Branch `claude/rag-r2-order-tools` off `advanced-v2` @ `f678fe6`. Risk: **critical (authorization)**. Implementer Claude Code; reviewer
-Codex. Not self-approved, not merged.
+Codex: PASS at `d7f96ed`, re-check PASS after the Spring Boot 4 merge at `dc21ba5` (below). Not self-approved. (This heading said
+"awaiting review, not merged" while the branch was open.)
 
 ### What was built
 
@@ -265,6 +266,13 @@ unchanged. Five targeted classes 44/44 before and after; full `mvn -B clean test
 
 Related, already part of #28 and not changed here: an Ollama HTTP body with extra tokens after the JSON object is now a 503
 (R1 `chat()` too); Ollama does not send such bodies.
+
+**Parser limits (Codex re-check, non-blocking).** `OllamaLlmClient` uses Jackson's default `StreamReadConstraints`, and those
+changed between Jackson 2 and 3: maximum nesting depth **1000 → 500**, maximum string length **20M → 100M** characters. (The
+backend's HTTP request mapper pins the string limit back to 20M through `spring.jackson.factory.constraints.read.max-string-length`;
+the Ollama client builds its own mapper and does not.) Effect on tool arguments: a string-form argument nested deeper than 500
+levels is now refused like the trailing-token case above, so the call gets empty arguments (`get_order_status` asks for an order
+id, `list_my_recent_orders` uses 5). Well-formed arguments from Ollama are a few levels deep, so this is recorded, not changed.
 
 ## R3 result (2026-12-05) — frontend, README, live run
 
@@ -375,10 +383,14 @@ the same machine, so it excludes the network and the browser. Answer quality is 
 
 1. Ollama requests are not cancelled when the backend times out, and there is no limit on concurrent support requests (rate
    limiting is already out of scope); consider a concurrency cap or queue-aware timeout if the assistant is exposed.
+   **Still open** (owner design decision).
 2. The anonymous order answer sometimes invites the user to give an order number to staff; tighten the not-logged-in note in
-   `SupportService` if that matters.
-3. MySQL time zone vs `serverTimezone=Asia/Taipei` (8-hour skew on DB-default timestamps); pre-existing.
-4. "Gift" style questions have no grounding in the corpus; the model fills in generic suggestions.
+   `SupportService` if that matters. **Prompt tightened 2026-12-06** (see "Follow-ups" below); not re-measured with the live model.
+3. MySQL time zone vs `serverTimezone=Asia/Taipei` (8-hour skew on DB-default timestamps); pre-existing. **Fixed** by task 092
+   (PR #42).
+4. "Gift" style questions have no grounding in the corpus; the model fills in generic suggestions. **Prompt now forbids invented
+   sections or services** (2026-12-06); the corpus still has no gift signal, so the answer can only be "not known / browse the
+   product list". Not re-measured with the live model.
 
 ## R2 live end-to-end check (2026-12-06) — running backend, real `qwen3:8b`, informational
 
@@ -437,6 +449,35 @@ Latency: 0.3–6.5 s for model-backed questions (the first included model load);
 
 **Limits.** One machine, one model, 17 model-backed questions plus three 401 requests (single runs except 2, 3, 5 and 6). Order times show the known
 8-hour skew (open item 3 above).
+
+## Follow-ups (2026-12-06) — non-blocking review and live-run findings
+
+Branch `claude/support-prompt-followups` off `advanced-v2` @ `6647d17`. Executor Claude Code, single writer. Prompt and loop changes
+in `SupportService`; authorization, member binding, tool specs and round caps are unchanged.
+
+| source | finding | change |
+|---|---|---|
+| Codex R2 #1 | the shared prompt said every number must come from the references, the member note also allowed tool results | the "where answers come from" rule moved out of the shared template into each note: anonymous = references only, member = references **and** tool results; each prompt now has exactly one rule |
+| Codex R2 #2 | with more than 3 calls in a round, every call (and an error result for each extra one) was replayed to the model | only the first 3 calls are kept: executed, replayed in the assistant message and paired with their results; the rest are dropped |
+| Codex R2 #4 | the recent-orders unit test did not check for the member id | each recent-order entry must have exactly `orderId`, `createdAt`, `status`, `total`, and the result must not contain the member |
+| R2 live check #2 | answers added `元` / `NT$` that the tool output does not state | shared prompt: all amounts are NT$, written as "NT$" plus the number from the data, no conversion |
+| R3 open item 2 | anonymous order answers invited the user to give the order number to staff | anonymous note: only ask the user to log in; no other channel, no "give the number to staff" |
+| R3 open item 4 | "gift" questions got invented sections (禮品區 / 禮品包) | shared prompt: do not mention categories, sections, events or services that are not in the data; point to the product list |
+
+Not changed: duplicate `Authorization` headers (Codex R2 #3, the shared parser reads the first value; owner decision), the
+support endpoint's concurrency / timeout behaviour (R3 open item 1, owner decision), the Jackson parser limits (recorded above).
+
+**Tests** (`mvn -B test -Dtest=SupportServiceTest,SupportOrderToolsTest,SupportOrderToolsIntegrationTest`, Docker Desktop, local):
+
+| run | SupportServiceTest | SupportOrderToolsTest | SupportOrderToolsIntegrationTest |
+|---|---|---|---|
+| before (`6647d17`) | 9/9 | 9/9 | not run locally (Docker was stopped); CI `backend-test` green on `6647d17` |
+| after | 10/10 | 9/9 | 10/10 |
+
+Red check: with the old `SupportService` and the new tests, `promptsGiveEachCallerOneConsistentGroundingRule` and
+`memberAnswer_runsAtMostThreeToolCallsPerRound` fail (2 of 10), so both changes are pinned. The prompt wording was **not**
+re-measured against the live model; whether `qwen3:8b` follows the new rules (no staff referral, no invented gift area, "NT$"
+only) is unverified.
 
 ## Out of scope
 
