@@ -474,6 +474,13 @@ support endpoint's concurrency / timeout behaviour (R3 open item 1, owner decisi
 | before (`6647d17`) | 9/9 | 9/9 | not run locally (Docker was stopped); CI `backend-test` green on `6647d17` |
 | after | 10/10 | 9/9 | 10/10 |
 
+**Independent review.** Codex (read-only, pinned `fc075c6`): **PASS**, no blocking finding. Non-blocking #2 (the cap test used
+identical stubbed results, so executing calls 3–5 while replaying 1–3 would pass) is fixed: each call now has a distinct result
+and the executed calls are verified in order. Non-blocking #1 is **open for the owner**: `support/policies/shipping.md` itself
+says a member "can also give the order number to customer service", so the anonymous "no staff referral" rule contradicts the
+policy text; either the policy line or the prompt rule has to give way. The prompt's example list no longer names 客服專線 for
+the same reason.
+
 Full suite after the change (`mvn -B clean test`, local): 80 classes / 427 tests / 0 failures / 0 errors / 1 skipped
 (`RetrievalEvaluationTest`, local-only), JaCoCo gates met.
 
