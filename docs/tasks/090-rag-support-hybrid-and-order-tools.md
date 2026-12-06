@@ -385,7 +385,11 @@ the same machine, so it excludes the network and the browser. Answer quality is 
    limiting is already out of scope); consider a concurrency cap or queue-aware timeout if the assistant is exposed.
    **Still open** (owner design decision).
 2. The anonymous order answer sometimes invites the user to give an order number to staff; tighten the not-logged-in note in
-   `SupportService` if that matters. **Prompt tightened 2026-12-06** (see "Follow-ups" below); not re-measured with the live model.
+   `SupportService` if that matters. **Owner decision 2026-12-06: the staff channel is real.** `shipping.md` keeps "提供訂單編號給
+   客服查詢"; the anonymous note still asks for a login (no tools on that path) and may relay that channel in the policy's own words,
+   but must not say the assistant will look the order up or name contact details the data lacks (phone, email, hours). The live
+   run's "path that does not exist" judgement (#9 above) is superseded; the remaining fault in that answer is "我們將協助查詢".
+   Not re-measured with the live model. See "Owner decision: staff channel" below.
 3. MySQL time zone vs `serverTimezone=Asia/Taipei` (8-hour skew on DB-default timestamps); pre-existing. **Fixed** by task 092
    (PR #42).
 4. "Gift" style questions have no grounding in the corpus; the model fills in generic suggestions. **Prompt now forbids invented
@@ -461,7 +465,7 @@ in `SupportService`; authorization, member binding, tool specs and round caps ar
 | Codex R2 #2 | with more than 3 calls in a round, every call (and an error result for each extra one) was replayed to the model | only the first 3 calls are kept: executed, replayed in the assistant message and paired with their results; the rest are dropped |
 | Codex R2 #4 | the recent-orders unit test did not check for the member id | each recent-order entry must have exactly `orderId`, `createdAt`, `status`, `total`, and the result must not contain the member |
 | R2 live check #2 | answers added `元` / `NT$` that the tool output does not state | shared prompt: all amounts are NT$, written as "NT$" plus the number from the data, no conversion |
-| R3 open item 2 | anonymous order answers invited the user to give the order number to staff | anonymous note: only ask the user to log in; no other channel, no "give the number to staff" |
+| R3 open item 2 | anonymous order answers invited the user to give the order number to staff | ~~anonymous note: only ask the user to log in; no other channel, no "give the number to staff"~~ — **reversed by owner decision 2026-12-06**: the staff channel in `shipping.md` stays; the note asks for a login and may relay that channel as the policy words it (see "Owner decision: staff channel" below) |
 | R3 open item 4 | "gift" questions got invented sections (禮品區 / 禮品包) | shared prompt: do not mention categories, sections, events or services that are not in the data; point to the product list |
 
 Not changed: duplicate `Authorization` headers (Codex R2 #3, the shared parser reads the first value; owner decision), the
@@ -476,10 +480,10 @@ support endpoint's concurrency / timeout behaviour (R3 open item 1, owner decisi
 
 **Independent review.** Codex (read-only, pinned `fc075c6`): **PASS**, no blocking finding. Non-blocking #2 (the cap test used
 identical stubbed results, so executing calls 3–5 while replaying 1–3 would pass) is fixed: each call now has a distinct result
-and the executed calls are verified in order. Non-blocking #1 is **open for the owner**: `support/policies/shipping.md` itself
-says a member "can also give the order number to customer service", so the anonymous "no staff referral" rule contradicts the
-policy text; either the policy line or the prompt rule has to give way. The prompt's example list no longer names 客服專線 for
-the same reason.
+and the executed calls are verified in order. Non-blocking #1: `support/policies/shipping.md` itself says a member "can also
+give the order number to customer service", so the anonymous "no staff referral" rule contradicted the policy text. **Resolved by
+owner decision 2026-12-06**: the policy line stays and the prompt gives way (see "Owner decision: staff channel" below). The
+prompt's example list no longer names 客服專線 (no phone line is in the data).
 
 Full suite after the change (`mvn -B clean test`, local): 80 classes / 427 tests / 0 failures / 0 errors / 1 skipped
 (`RetrievalEvaluationTest`, local-only), JaCoCo gates met.
@@ -488,6 +492,39 @@ Red check: with the old `SupportService` and the new tests, `promptsGiveEachCall
 `memberAnswer_runsAtMostThreeToolCallsPerRound` fail (2 of 10), so both changes are pinned. The prompt wording was **not**
 re-measured against the live model; whether `qwen3:8b` follows the new rules (no staff referral, no invented gift area, "NT$"
 only) is unverified.
+
+### Owner decision: staff channel (2026-12-06)
+
+Branch `claude/support-staff-channel` off `advanced-v2` @ `a720813` (PR #45 merged). Executor Claude Code, single writer.
+
+**Decision.** The "give the order number to customer service" channel in `support/policies/shipping.md` (and FAQ「如何查詢我的訂單
+狀態？」) is real and stays; the prompt follows the policy, not the other way round.
+
+**Change.** `SupportService.ANONYMOUS_ORDER_NOTE` only. It still says the caller is not logged in, that no order can be looked up,
+and asks them to log in first; the anonymous path still sends no tools. The old ban ("no other channel, do not ask them to give the
+order number to staff") is replaced by: if the references describe another way to check (e.g. giving the order number to customer
+service), relay it in the data's own words; do not say the assistant will look it up, and do not name contact details the data
+lacks (phone, email, service hours). The shared rule "不要提到資料中沒有的…服務" is unchanged. `MEMBER_ORDER_NOTE` is unchanged; it
+does not ban the staff channel.
+
+**Tests** (`mvn -B test -Dtest=SupportServiceTest,SupportOrderToolsTest,SupportOrderToolsIntegrationTest -Djacoco.skip=true`,
+Docker Desktop, local):
+
+| run | SupportServiceTest | SupportOrderToolsTest | SupportOrderToolsIntegrationTest |
+|---|---|---|---|
+| before (`a720813`) | 10/10 | 9/9 | 10/10 |
+| after | 10/10 | 9/9 | 10/10 |
+
+`promptsGiveEachCallerOneConsistentGroundingRule` now requires, for the anonymous prompt, the login request, the policy's staff
+channel wording and the no-invented-contact rule, and forbids tool names and the old ban. Red check: the old `SupportService` with
+the new test fails it (1 of 10 in `SupportServiceTest`). `anonymousAnswer_usesPlainChatWithLoginHintAndNeverOffersTools` still
+pins "no tools on the anonymous path".
+
+Full suite (`mvn -B clean test`, local): 80 classes / 427 tests / 0 failures / 0 errors / 1 skipped (`RetrievalEvaluationTest`,
+local-only), JaCoCo gates met.
+
+**Not verified.** The new wording was **not** re-run against the live `qwen3:8b`; whether the model relays the channel without
+adding "我們將協助查詢" or an invented phone line is unknown.
 
 ## Out of scope
 
