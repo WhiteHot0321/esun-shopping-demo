@@ -121,8 +121,11 @@ class FlywayAdoptionIntegrationTest {
     }
 
     private static MySQLContainer<?> mysql() {
+        // Task 092: same timezone convention as AbstractMySqlIntegrationTest (server clock and JDBC URL on Asia/Taipei).
         return new MySQLContainer<>("mysql:8.0").withDatabaseName("esun_shop").withUsername("test").withPassword("test")
-                .withCommand("--character-set-server=utf8mb4", "--collation-server=utf8mb4_unicode_ci", "--character-set-client-handshake=FALSE");
+                .withUrlParam("serverTimezone", "Asia/Taipei")
+                .withCommand("--character-set-server=utf8mb4", "--collation-server=utf8mb4_unicode_ci", "--character-set-client-handshake=FALSE",
+                        "--default-time-zone=+08:00");
     }
 
     private static int routineCount(JdbcTemplate jdbc) {
