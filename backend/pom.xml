@@ -18,6 +18,8 @@
 
     <properties>
         <java.version>17</java.version>
+        <!-- Empty default so surefire's @{argLine} below still resolves when the JaCoCo agent is skipped (-Djacoco.skip). -->
+        <argLine></argLine>
     </properties>
 
     <dependencies>
@@ -165,6 +167,15 @@
             <plugin>
                 <groupId>org.springframework.boot</groupId>
                 <artifactId>spring-boot-maven-plugin</artifactId>
+            </plugin>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-surefire-plugin</artifactId>
+                <configuration>
+                    <!-- Task 092: tests run in the same zone as production (Asia/Taipei) instead of the runner's default.
+                         @{argLine} keeps the JaCoCo agent that prepare-agent puts into the argLine property. -->
+                    <argLine>@{argLine} -Duser.timezone=Asia/Taipei</argLine>
+                </configuration>
             </plugin>
             <plugin>
                 <groupId>org.jacoco</groupId>

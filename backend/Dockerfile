@@ -26,4 +26,6 @@ USER spring:spring
 
 EXPOSE 8080 8081
 ENV JAVA_OPTS=""
-ENTRYPOINT ["sh", "-c", "exec java $JAVA_OPTS -jar app.jar"]
+# Fixed to Asia/Taipei (the JDBC URL pins serverTimezone to it and MySQL runs --default-time-zone=+08:00). -D comes
+# before $JAVA_OPTS and works without tzdata in the image; the TZ env var would depend on /usr/share/zoneinfo.
+ENTRYPOINT ["sh", "-c", "exec java -Duser.timezone=Asia/Taipei $JAVA_OPTS -jar app.jar"]
