@@ -45,12 +45,16 @@ abstract class AbstractMySqlIntegrationTest {
 
     static final MySQLContainer<?> MYSQL = new MySQLContainer<>(DockerImageName.parse("mysql:8.0"))
             .withDatabaseName("esun_shop")
+            // Task 092: same timezone convention as production - the server clock (DEFAULT CURRENT_TIMESTAMP) and the
+            // JDBC URL (the datasource URL is replaced below, so the application.yml one is not in effect) are both
+            // Asia/Taipei. Without these the container is UTC and DB-default timestamps are 8 hours early.
+            .withUrlParam("serverTimezone", "Asia/Taipei")
             // Without this, the mysql image's default character_set_client (latin1) mangles the
             // UTF-8 Chinese text in 02_data.sql/04_faq.sql while the *.sql files run during
             // container init, double-encoding every product/FAQ string - same fix as
             // docker-compose.yml's mysql service.
             .withCommand("--character-set-server=utf8mb4", "--collation-server=utf8mb4_unicode_ci",
-                    "--character-set-client-handshake=FALSE", "--max-connections=500")
+                    "--character-set-client-handshake=FALSE", "--default-time-zone=+08:00", "--max-connections=500")
             .withCopyFileToContainer(
                     MountableFile.forHostPath("DB/01_schema.sql"), "/docker-entrypoint-initdb.d/01_schema.sql")
             .withCopyFileToContainer(

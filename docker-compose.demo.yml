@@ -21,7 +21,7 @@ x-demo-db-password: &demo_db_password demo-only-not-a-secret
 services:
   mysql:
     image: mysql:8.0
-    command: --character-set-server=utf8mb4 --collation-server=utf8mb4_unicode_ci --character-set-client-handshake=FALSE
+    command: --character-set-server=utf8mb4 --collation-server=utf8mb4_unicode_ci --character-set-client-handshake=FALSE --default-time-zone=+08:00
     environment:
       MYSQL_ROOT_PASSWORD: *demo_db_password
       MYSQL_DATABASE: esun_shop

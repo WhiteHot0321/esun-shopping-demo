@@ -104,8 +104,10 @@ final class WiringFixtures {
     static MySQLContainer<?> mysql(String... initScripts) {
         MySQLContainer<?> container = new MySQLContainer<>("mysql:8.0").withDatabaseName("esun_shop")
                 .withUsername("test").withPassword("test")
+                // Task 092: same timezone convention as AbstractMySqlIntegrationTest (server clock and JDBC URL on Asia/Taipei).
+                .withUrlParam("serverTimezone", "Asia/Taipei")
                 .withCommand("--character-set-server=utf8mb4", "--collation-server=utf8mb4_unicode_ci",
-                        "--character-set-client-handshake=FALSE");
+                        "--character-set-client-handshake=FALSE", "--default-time-zone=+08:00");
         for (String script : initScripts) {
             container.withCopyFileToContainer(MountableFile.forHostPath("DB/" + script + ".sql"),
                     "/docker-entrypoint-initdb.d/" + script + ".sql");

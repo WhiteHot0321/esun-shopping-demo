@@ -3,6 +3,21 @@
 Updated: 2026-12-05 (task 088 Spring Boot 4 branch merged with advanced-v2 f678fe6, PR #28 merged into advanced-v2 as 63be75e on 2026-12-05); 2026-11-16 (Phase 3.3 closeout PRs #17-#24 merged into advanced-v2; Phase 3.3 still not complete); Phase 4.#3 M0 merged via PR #14
 Baseline: advanced-v2 @ becec89 (merge of PR #14)
 
+## Taipei timezone for MySQL, JVM and JDBC (task 092) — 2026-12-06, branch `claude/tz-taipei-mysql-jvm` (**Medium; owner decision "option A"; PR open, not merged**)
+
+Convention: database, JVM and JDBC are all Asia/Taipei and the stored value is the Taipei wall clock (`DATETIME`, no zone). Found during
+the R3 live run: an order placed at Taipei 23:11 read back as 15:11, because `DEFAULT CURRENT_TIMESTAMP` follows the MySQL server clock
+(UTC container) while the JDBC URL says `serverTimezone=Asia/Taipei`; with a UTC JVM in the container the API showed **16 h** early
+(measured on the demo stack). Change: `--default-time-zone=+08:00` on the `mysql` service in dev/demo/prod compose (tunnel inherits prod);
+backend image `ENTRYPOINT` gets `-Duser.timezone=Asia/Taipei`; Testcontainers base class uses the same MySQL flag and adds
+`serverTimezone=Asia/Taipei` to the JDBC URL (the test URL replaced the application one, so tests never ran with the production URL);
+surefire runs with `-Duser.timezone=Asia/Taipei`. Password-reset code is unchanged (UTC by design). New tests:
+`DatabaseDefaultTimestampTimezoneIntegrationTest` (raw stored value, order detail/list and timeline inside the Taipei window around a
+real order) and `PasswordResetTokenExpiryTimezoneIntegrationTest` (real issue path; 30 min window, -1 min rejected, +5 min accepted).
+Red proofs recorded in `docs/tasks/092-timezone-taipei.md`; under the old container setup a freshly issued reset token lived 8 h 30 min
+(measured 30601 s). Existing MySQL volumes are NOT converted: rebuild the demo with `docker compose -f docker-compose.demo.yml down -v`;
+production is assumed to hold no real data yet (stated in the PR). Phase 4 M4 (ops dashboard) is still not implemented (073 prompts only).
+
 ## Support RAG R2: order-status tools + optional auth on `/api/support/ask` — 2026-12-05 (branch `claude/rag-r2-order-tools`, PR #38 open, task 090 R2; **critical; Codex review PASS at `d7f96ed`; brought to Spring Boot 4; not merged**)
 
 `LlmClient.chatWithTools` (Ollama `/api/chat` with `tools`, `think: false`, `role: tool` results). Two read-only tools,

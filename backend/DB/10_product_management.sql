@@ -1,4 +1,7 @@
 -- Repeatable migration for seller-owned product management.
+-- Task 092: the official mysql image runs init scripts on a temporary server started with --default-time-zone=SYSTEM (UTC),
+-- which overrides the +08:00 runtime flag, so timestamp defaults written here would be UTC. Pin this session to Taipei.
+SET time_zone = '+08:00';
 SET @deleted_at_missing = (SELECT COUNT(*) = 0 FROM information_schema.COLUMNS
     WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'product' AND COLUMN_NAME = 'deleted_at');
 SET @sql = IF(@deleted_at_missing,
