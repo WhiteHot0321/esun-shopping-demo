@@ -116,6 +116,12 @@ class SupportOrderToolsTest {
         verify(orderStatusService).listMine(ME, null, null, 0, 5);
         verify(orderStatusService, never()).listMine("victim@example.com", null, null, 0, 5);
         assertThat(result).contains("\"orderId\":\"O1\"").doesNotContain("receiver");
+        // Each recent-order entry carries exactly the four allowed fields (no member id, no receiver data).
+        List<Map<String, Object>> orders = mapper.readValue(result,
+                new tools.jackson.core.type.TypeReference<Map<String, List<Map<String, Object>>>>() { }).get("orders");
+        assertThat(orders).isNotEmpty().allSatisfy(order ->
+                assertThat(order.keySet()).containsExactlyInAnyOrder("orderId", "createdAt", "status", "total"));
+        assertThat(result).doesNotContain(ME);
     }
 
     @Test
