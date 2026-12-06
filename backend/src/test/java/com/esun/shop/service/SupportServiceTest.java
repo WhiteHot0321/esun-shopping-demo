@@ -205,8 +205,39 @@ class SupportServiceTest {
         verify(orderTools, times(3)).execute(any(), eq("me@example.com"));
         ArgumentCaptor<List<ChatMessage>> messages = messagesCaptor();
         verify(llmClient, times(2)).chatWithTools(messages.capture(), any());
-        assertThat(messages.getAllValues().get(1)).filteredOn(m -> m.role().equals("tool")).hasSize(5)
-                .last().extracting(ChatMessage::content).asString().contains("error");
+        List<ChatMessage> second = messages.getAllValues().get(1);
+        // Only the executed calls are replayed, each paired with its result; calls 4 and 5 are dropped entirely.
+        assertThat(second).extracting(ChatMessage::role).containsExactly("system", "user", "assistant", "tool", "tool", "tool");
+        assertThat(second.get(2).toolCalls()).containsExactlyElementsOf(five.subList(0, 3));
+        assertThat(second).filteredOn(m -> m.role().equals("tool")).extracting(ChatMessage::content)
+                .containsOnly("{}");
+    }
+
+    @Test
+    void promptsGiveEachCallerOneConsistentGroundingRule() {
+        when(retrievalService.search(anyString(), anyInt())).thenReturn(List.of());
+        when(llmClient.chat(anyString(), anyString())).thenReturn("a");
+        when(orderTools.specs()).thenReturn(SPECS);
+        when(llmClient.chatWithTools(any(), any())).thenReturn(new ChatResult("m", List.of()));
+
+        supportService.answer("q", null);
+        supportService.answer("q", "me@example.com");
+
+        ArgumentCaptor<String> anonymous = ArgumentCaptor.forClass(String.class);
+        verify(llmClient).chat(anonymous.capture(), eq("q"));
+        ArgumentCaptor<List<ChatMessage>> messages = messagesCaptor();
+        verify(llmClient).chatWithTools(messages.capture(), eq(SPECS));
+        String member = messages.getValue().get(0).content();
+
+        // Anonymous: references only, and no invented contact path for order questions.
+        assertThat(anonymous.getValue()).contains("必須是參考資料中原本就有的", "不要請他把訂單編號提供給客服人員")
+                .doesNotContain("工具回傳結果");
+        // Member: tool results are a valid source, and the references-only rule is not stated as well.
+        assertThat(member).contains("參考資料與工具回傳結果", "參考資料或工具回傳結果中")
+                .doesNotContain("必須是參考資料中原本就有的");
+        // Both: amounts are NT$ and no made-up sections such as a gift area.
+        assertThat(List.of(anonymous.getValue(), member)).allSatisfy(prompt ->
+                assertThat(prompt).contains("新台幣（NT$）", "禮品區"));
     }
 
     @Test
