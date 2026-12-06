@@ -474,6 +474,9 @@ support endpoint's concurrency / timeout behaviour (R3 open item 1, owner decisi
 | before (`6647d17`) | 9/9 | 9/9 | not run locally (Docker was stopped); CI `backend-test` green on `6647d17` |
 | after | 10/10 | 9/9 | 10/10 |
 
+Full suite after the change (`mvn -B clean test`, local): 80 classes / 427 tests / 0 failures / 0 errors / 1 skipped
+(`RetrievalEvaluationTest`, local-only), JaCoCo gates met.
+
 Red check: with the old `SupportService` and the new tests, `promptsGiveEachCallerOneConsistentGroundingRule` and
 `memberAnswer_runsAtMostThreeToolCallsPerRound` fail (2 of 10), so both changes are pinned. The prompt wording was **not**
 re-measured against the live model; whether `qwen3:8b` follows the new rules (no staff referral, no invented gift area, "NT$"
