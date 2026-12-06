@@ -112,6 +112,7 @@ esun-shopping/
 | 設定錯誤要早點失敗 | `prod` profile 啟動時檢查（JWT 長度、弱密碼、CORS、金流設定），程式碼內沒有任何內建密碼 | 寧可啟動失敗，也不要帶著公開的預設值上線 |
 | 出事要查得到 | 每個請求帶 Correlation ID（回應標頭 + 日誌 MDC）；正式環境輸出 JSON 日誌；Prometheus 指標與告警規則 | 見 [docs/runbook-incident.md](docs/runbook-incident.md) |
 | 依賴有漏洞 | CI 以 Trivy 擋 HIGH/CRITICAL；例外必須有負責人與到期日（`.trivyignore.yaml`） | 例外到期會被提醒，不會永久被忽略 |
+| 時間差 8 小時 | **時區約定：資料庫、JVM、JDBC 一律 Asia/Taipei，資料庫存的是台北本地時間**（無時區的 `DATETIME`）。MySQL 以 `--default-time-zone=+08:00` 啟動，後端映像以 `-Duser.timezone=Asia/Taipei` 啟動，JDBC 帶 `serverTimezone=Asia/Taipei`，Jackson 也是 Asia/Taipei | `DEFAULT CURRENT_TIMESTAMP` 由資料庫時鐘決定；MySQL 容器預設 UTC 時，訂單時間會比台北早 8 小時（JVM 也是 UTC 時早 16 小時）。例外：密碼重設 token 明寫 UTC（`UTC_TIMESTAMP()`），與此約定無關。已存在的 MySQL volume 不會自動換算舊資料，展示環境請 `docker compose -f docker-compose.demo.yml down -v` 重建；詳見 [docs/tasks/092-timezone-taipei.md](docs/tasks/092-timezone-taipei.md) |
 
 ---
 

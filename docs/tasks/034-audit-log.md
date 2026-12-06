@@ -54,6 +54,9 @@ book, profile), error tracking/alerting (§2.2), log export/retention, tamper-pr
   vs. a UTC MySQL server), so `audit_log.created_at` is written by the application.
 - No independent read-only audit was run for this item (self-review only); `order_status_history` timestamps still use the
   DB default and share the timezone skew — a pre-existing issue outside this task.
+  **Resolved by task 092 (2026-12-06):** MySQL now runs `--default-time-zone=+08:00` and the backend JVM `-Duser.timezone=Asia/Taipei`
+  in every stack, so DB-default timestamps (`order_status_history`, `shop_order`, ...) are Taipei wall clock like the
+  application-written `audit_log` ones. Existing volumes are not converted; see `docs/tasks/092-timezone-taipei.md`.
 
 ## Known limitations / follow-ups (not blocking)
 - Append-only is enforced at the application layer only; a DB user with UPDATE/DELETE on `audit_log` can still rewrite it.
