@@ -239,9 +239,13 @@ class SupportServiceTest {
         verify(llmClient).chatWithTools(messages.capture(), eq(SPECS));
         String member = messages.getValue().get(0).content();
 
-        // Anonymous: references only, and no invented contact path for order questions.
-        assertThat(anonymous.getValue()).contains("必須是參考資料中原本就有的", "不要請他把訂單編號提供給客服人員")
-                .doesNotContain("工具回傳結果");
+        // Anonymous: references only and no tools, so order questions need a login; the staff channel that the
+        // shipping policy offers may be relayed (owner decision 2026-12-06), but no contact detail beyond the data.
+        assertThat(anonymous.getValue())
+                .contains("必須是參考資料中原本就有的", "你無法查詢任何訂單", "請他先登入會員後再詢問",
+                        "提供訂單編號給客服查詢", "照資料原本的說法告知", "不要提到資料中沒有的聯絡方式")
+                .doesNotContain("工具回傳結果", "get_order_status", "list_my_recent_orders", "不要提供其他查詢管道",
+                        "不要請他把訂單編號提供給客服人員");
         // Member: tool results are a valid source, and the references-only rule is not stated as well.
         assertThat(member).contains("參考資料與工具回傳結果", "參考資料或工具回傳結果中")
                 .doesNotContain("必須是參考資料中原本就有的");
