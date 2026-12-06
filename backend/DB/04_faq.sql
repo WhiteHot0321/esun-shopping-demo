@@ -1,4 +1,7 @@
 USE esun_shop;
+-- Task 092: the official mysql image runs init scripts on a temporary server started with --default-time-zone=SYSTEM (UTC),
+-- which overrides the +08:00 runtime flag, so timestamp defaults written here would be UTC. Pin this session to Taipei.
+SET time_zone = '+08:00';
 
 CREATE TABLE IF NOT EXISTS faq (
     id         BIGINT PRIMARY KEY AUTO_INCREMENT,
