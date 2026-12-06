@@ -198,19 +198,29 @@ class SupportServiceTest {
         when(llmClient.chatWithTools(any(), any()))
                 .thenReturn(new ChatResult("", five))
                 .thenReturn(new ChatResult("done", List.of()));
-        when(orderTools.execute(any(), any())).thenReturn("{}");
+        for (int i = 0; i < 5; i++) {
+            // Calls 3 and 4 must never run; lenient so their (distinct) stubs are allowed to stay unused.
+            (i < 3 ? when(orderTools.execute(five.get(i), "me@example.com"))
+                    : org.mockito.Mockito.lenient().when(orderTools.execute(five.get(i), "me@example.com")))
+                    .thenReturn("{\"r\":" + i + "}");
+        }
 
         assertThat(supportService.answer("q", "me@example.com").getAnswer()).isEqualTo("done");
 
-        verify(orderTools, times(3)).execute(any(), eq("me@example.com"));
+        // Exactly calls 0..2 run, in order; calls 3 and 4 never run.
+        org.mockito.InOrder order = org.mockito.Mockito.inOrder(orderTools);
+        for (int i = 0; i < 3; i++) {
+            order.verify(orderTools).execute(five.get(i), "me@example.com");
+        }
+        verify(orderTools, times(3)).execute(any(), any());
         ArgumentCaptor<List<ChatMessage>> messages = messagesCaptor();
         verify(llmClient, times(2)).chatWithTools(messages.capture(), any());
         List<ChatMessage> second = messages.getAllValues().get(1);
-        // Only the executed calls are replayed, each paired with its result; calls 4 and 5 are dropped entirely.
+        // Only the executed calls are replayed, each paired with its own result; calls 3 and 4 are dropped entirely.
         assertThat(second).extracting(ChatMessage::role).containsExactly("system", "user", "assistant", "tool", "tool", "tool");
         assertThat(second.get(2).toolCalls()).containsExactlyElementsOf(five.subList(0, 3));
         assertThat(second).filteredOn(m -> m.role().equals("tool")).extracting(ChatMessage::content)
-                .containsOnly("{}");
+                .containsExactly("{\"r\":0}", "{\"r\":1}", "{\"r\":2}");
     }
 
     @Test
