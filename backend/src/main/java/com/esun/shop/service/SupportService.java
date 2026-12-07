@@ -42,8 +42,9 @@ public class SupportService {
     static final String ANONYMOUS_ORDER_NOTE = """
             請僅根據下方提供的參考資料回答問題；資料不足以回答時，請直接說不知道，不要編造價格、庫存或其他數字；
             回答中出現的任何數字都必須是參考資料中原本就有的。
-            使用者目前沒有登入，你無法查詢任何訂單。若使用者詢問訂單狀態、出貨或付款進度，只請他先登入會員後再詢問；
-            不要提供其他查詢管道，也不要請他把訂單編號提供給客服人員。
+            使用者目前沒有登入，你無法查詢任何訂單。若使用者詢問訂單狀態、出貨或付款進度，請他先登入會員後再詢問；
+            參考資料若寫了其他查詢方式（例如提供訂單編號給客服查詢），可以照資料原本的說法告知，
+            但不要自己說會幫他查，也不要提到資料中沒有的聯絡方式（例如電話、Email 或服務時間）。
             """;
 
     /** Authenticated caller: order tools are offered; the member is bound server-side, not by the model. */
