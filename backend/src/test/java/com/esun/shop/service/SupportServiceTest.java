@@ -249,9 +249,11 @@ class SupportServiceTest {
         // Member: tool results are a valid source, and the references-only rule is not stated as well.
         assertThat(member).contains("參考資料與工具回傳結果", "參考資料或工具回傳結果中")
                 .doesNotContain("必須是參考資料中原本就有的");
-        // Both: amounts are NT$ and no made-up sections such as a gift area.
+        // Both: amounts are NT$ and no made-up sections. The rule names no concrete examples: the live run on
+        // 2026-12-08 showed qwen3:8b repeating the prompt's own example words (禮品區／禮品包) in 7 of 7 gift answers.
         assertThat(List.of(anonymous.getValue(), member)).allSatisfy(prompt ->
-                assertThat(prompt).contains("新台幣（NT$）", "禮品區"));
+                assertThat(prompt).contains("新台幣（NT$）", "不要提到資料中沒有的商品分類、專區、活動或服務")
+                        .doesNotContain("禮品區", "禮品包"));
     }
 
     @Test
