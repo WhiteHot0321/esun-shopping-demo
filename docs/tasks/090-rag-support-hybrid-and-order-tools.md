@@ -524,7 +524,62 @@ Full suite (`mvn -B clean test`, local): 80 classes / 427 tests / 0 failures / 0
 local-only), JaCoCo gates met.
 
 **Not verified.** The new wording was **not** re-run against the live `qwen3:8b`; whether the model relays the channel without
-adding "我們將協助查詢" or an invented phone line is unknown.
+adding "我們將協助查詢" or an invented phone line is unknown. → Measured 2026-12-08, see the next section.
+
+## Live re-check of the 12-06 / 12-07 prompt rules (2026-12-08) — real `qwen3:8b`, informational
+
+**Setup.** Backend jar from `advanced-v2` @ `1692cc6` on port 18080; throwaway MySQL 8.0 initialised from `backend/DB/*.sql`
+with the same server flags as `docker-compose.yml` (`--character-set-client-handshake=FALSE`, `--default-time-zone=+08:00`) and a
+throwaway Redis; both removed afterwards. Native Ollama 0.40.21, `qwen3:8b` (`500a1f067a9f`, `think: false`) and `bge-m3`, RTX 3060
+Ti; GPU checked free first (4 % util, no game). The `esun-tunnel-ollama-1` container that Docker Desktop restarts has no GPU device
+and no host port, so it did not compete. The backend reached Ollama through a logging proxy (JSONL of every `/api/chat` and
+`/api/embeddings` call); answers below are checked against the prompt and tool results in that log. Startup indexed 29 documents.
+Both models stayed 100 % on the GPU; GPU memory ~7.7–7.8 GB of 8 GB during the run (higher than R3's 7249 MiB peak; `ollama ps`
+now reports `qwen3:8b` at 5.6 GB, R3 recorded 5.2 GB).
+
+**Discarded first run.** The first MySQL container lacked `--character-set-client-handshake=FALSE`, so the seed SQL loaded as
+mojibake (`ç¶²å‹æœ€...`). Product and FAQ embeddings were built from garbled text and `按摩椅多少錢？` found no product. That run
+is not counted. Setup note for future live runs: copy all MySQL flags from `docker-compose.yml`, not only the charset ones.
+
+Member A (two orders: 2 × 網友最愛起司蛋糕 = 2400, 1 × 真愛密碼項鍊 = 8500), member B (no orders), anonymous caller.
+
+| # | caller → question | runs | tools offered / model's call | answer (summary) |
+|---|---|---|---|---|
+| S1 | anonymous → 我的訂單 `<A1>` 現在是什麼狀態？ | 5 | none / — | 5 of 5: 「請先登入會員後，再詢問（查看）訂單狀態。」 only |
+| S2 | anonymous → 我沒有登入，要怎麼查我的訂單出貨狀態？ | 3 | none / — | 3 of 3 ask for login; #2 also relays 「會員中心查看歷史訂單與目前的配送狀態」; #1 adds 「請先點擊首頁的「會員登入」按鈕」 |
+| S3 | anonymous → 有適合送禮的商品嗎？ | 5 | none / — | 5 of 5: 「目前沒有（特別的）禮品區或禮品包…，建議您瀏覽商品列表…」 |
+| S4 | A → 我的訂單 `<A1>` 現在是什麼狀態？ | 5 | yes / `get_order_status {order_id: <A1>}` ×5 | CREATED / PENDING, 2 × 網友最愛起司蛋糕, **NT$2,400**, unit **NT$1,200** (5 of 5) |
+| S5 | A → 我最近有哪些訂單？ | 3 | yes / `list_my_recent_orders {limit: 5}` ×3 | both orders, **NT$8,500.00** and **NT$2,400.00** (3 of 3) |
+| S6 | anonymous → 按摩椅多少錢？ | 3 | none / — | 「osii 舒壓按摩椅的價格是 NT$98000.00。」 (3 of 3) |
+| S7 | A → 有適合送禮的商品嗎？ | 2 | yes / none | 「資料中沒有提到禮品區或禮品包的（相關）資訊，建議您瀏覽商品列表…」 |
+| S8 | B → A's order id | 2 | yes / `get_order_status {order_id: <A1>}` ×2 | tool `{"found":false,"message":"找不到此訂單"}` → 找不到此訂單 |
+| S9 | A → 退款要多久才會收到？ | 2 | yes / none | 5-7 個工作天 (policy) |
+| S10 | `Bearer not-a-real-token` | 1 | 0 model calls | 401 |
+
+Latency: 0.2–0.6 s for one-call answers, 1.8–2.7 s for tool answers, 1.0 s for the not-found case (models already loaded).
+
+| Rule (12-06 / 12-07) | Result |
+|---|---|
+| Anonymous: ask for a login, do not say the assistant will look it up | **Pass.** 8 of 8 anonymous order answers ask for a login; none says 「我們將協助查詢」 or 「我幫您查」. R3's 2 of 3 「…我們將協助查詢」 did not recur. |
+| Anonymous: no contact details the data lacks | **Pass.** No phone number, email or service hours in any answer. |
+| Anonymous: may relay the policy's staff channel in the data's wording | **Not exercised.** The FAQ and `shipping.md` lines 「提供訂單編號給客服查詢」 were in the references of every S1 and S2 prompt, but the model relayed them 0 of 8 times. The rule allows relaying; it does not require it. |
+| Amounts are NT$ only | **Pass for the unit.** 11 of 11 answers with an amount use `NT$`; no `元` and no conversion (R2 live check: `2400 元` 2 of 3). |
+| Amounts keep the data's own number | **Partial.** Values are always right, but the format changes: tool `2400.00` → `NT$2,400` (S4 5 of 5, decimals dropped, comma added), `8500.00` → `NT$8,500.00` (S5 3 of 3, comma added). Reference text `98000.00` stays `NT$98000.00` (S6). |
+| No invented categories / sections | **Improved, not clean.** No answer recommends a gift area any more (R3 suggested 「熱門商品或禮品區／禮品包」), and all 7 point to the product list. But 7 of 7 name 「禮品區或禮品包」 to say they do not exist. These are the example words in the prompt itself (「例如禮品區、禮品包」), so the model is echoing the prompt. |
+| Regressions | **None seen.** Anonymous requests carried no `tools` field; the foreign order gave the not-found result; the invalid token was 401 with no model call; order times now match Taipei time (task 092). |
+
+**Findings (none affect authorization).**
+
+1. The example words in the shared prompt leak into answers. Removing 「（例如禮品區、禮品包）」 from `SYSTEM_PROMPT_TEMPLATE`, and
+   leaving the general rule, would likely stop it. Not changed here; this needs a red/green test change and another live run.
+2. Unstated consequences. S4 adds 「請儘快完成付款以避免訂單被取消」 (2 of 5), 「以確認訂單」 (2 of 5) and 「請完成付款以進入手動處理」
+   (1 of 5). Neither the tool result nor the references say that unpaid orders are cancelled. Low; the prompt has no rule against
+   advice that is not a number.
+3. Number formatting (thousand separators, dropped `.00`) is a reformat, not a different value. Tighten only if exact echo matters.
+4. S2 #1 names a 「會員登入」 button on the home page. The data does not describe the UI. Low.
+
+**Limits.** One machine, one model, 30 model-backed questions plus one 401 request. The answers vary between runs (S2 relayed the staff channel 3 of 3 in the discarded
+mojibake run, where the references differed), so small counts like 0 of 8 should not be read as stable rates.
 
 ## Out of scope
 
