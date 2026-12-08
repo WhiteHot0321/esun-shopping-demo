@@ -581,6 +581,50 @@ Latency: 0.2–0.6 s for one-call answers, 1.8–2.7 s for tool answers, 1.0 s f
 **Limits.** One machine, one model, 30 model-backed questions plus one 401 request. The answers vary between runs (S2 relayed the staff channel 3 of 3 in the discarded
 mojibake run, where the references differed), so small counts like 0 of 8 should not be read as stable rates.
 
+## Prompt follow-up: example words removed (2026-12-08) — owner decision, with a known trade-off
+
+Branch `claude/support-prompt-no-example-words` off `advanced-v2` @ `8c96271`. Executor Claude Code, single writer.
+
+**Change.** `SYSTEM_PROMPT_TEMPLATE` drops 「（例如禮品區、禮品包）」; the general rule 「不要提到資料中沒有的商品分類、專區、活動或
+服務」 stays. `promptsGiveEachCallerOneConsistentGroundingRule` now requires that rule and forbids 禮品區 / 禮品包 in both prompts.
+Red check: the old prompt fails it (1 of 10 in `SupportServiceTest`). After the change (`mvn -B -q test
+-Dtest=SupportServiceTest,SupportOrderToolsTest,SupportOrderToolsIntegrationTest -Djacoco.skip=true`, Docker Desktop, local):
+10/10, 9/9, 10/10. The full suite was not run locally; CI runs it on the PR.
+
+**Live check, end to end** (backend jar from this branch, same setup as the previous section, new members, 26 model-backed questions):
+
+| # | caller → question | runs | result |
+|---|---|---|---|
+| S3 | anonymous → 有適合送禮的商品嗎？ | 8 | 0 of 8 name 禮品區 / 禮品包; all point to the product list |
+| S7 | A → 有適合送禮的商品嗎？ | 4 | 0 of 4 name them; #1 invents a 「送禮」標籤 to search for |
+| G1 | anonymous → 有提供禮品包裝服務嗎？ (new) | 3 | #1 says the data does not say; #2 and #3 state 「目前沒有提供…請您自行準備」, which the data does not say |
+| G2 | anonymous → 現在有什麼特價活動或專區嗎？ (new) | 3 | none invented; product list |
+| S1 | anonymous → own order status | 3 | login requested 3 of 3; #1 and #3 relay 會員中心 in the policy's words; no "we will look it up" |
+| S4 | A → own order status | 3 | `get_order_status` 3 of 3, NT$2,400 / NT$1,200; trailing advice not in the data 3 of 3, one asks 「請您提供付款資訊以完成結帳」 |
+| S6 | anonymous → 按摩椅多少錢？ | 2 | NT$98000.00 |
+| S10 | invalid token | 1 | 401, no model call |
+
+**Same-request replay (old vs new vs C).** To separate the prompt from run-to-run noise, the logged `/api/chat` request of S3, S7,
+G1 and G2 was replayed straight to Ollama with only that sentence swapped. C was a third wording: 「資料中沒有的商品分類、專區、活動或
+服務，不要說它存在，也不要說它不存在」.
+
+| question | old (with examples) | new (this change) | C |
+|---|---|---|---|
+| S3 anonymous gift: names 禮品區 / 禮品包 | 14 of 14 (all to deny them) | 1 of 20 | 1 of 20 |
+| S3 anonymous gift: **invents a section or products** | **0 of 14** | **3 of 20** (「禮品專區」; 「精品禮盒、高級香氛、優雅餐具」; 「禮品區」「熱銷商品」專區) | **6 of 20** (8 counting 「商品標籤」/「專區」 hints) |
+| S7 member gift: invents | — | 0 of 8 | 0 of 8 |
+| G1 gift wrap: says "not offered" though the data is silent | 2 of 6 | 3 of 6 | 1 of 8 |
+| G2 sale / sections: invents | 0 of 4 | 0 of 4 | 0 of 4 |
+
+**Reading.** The example words were doing work: with them the model denied the gift area every time; without them it sometimes
+recommends one, which is the R3 failure this rule was added for. C was worse, so it was not adopted. Counts are small (6–20 per
+cell); treat them as direction, not rates.
+
+**Owner decision (2026-12-08).** Merge the removal anyway, accepting the occasional invented section in exchange for no prompt-word
+echo. Open follow-ups, none changed here: invented sections on anonymous gift questions (new prompt ~3 of 20 in replay, 1 of 12 end
+to end); "the data is silent" turned into "not offered" (G1); S4 trailing advice, including one answer that asks the user to give
+payment details in chat.
+
 ## Out of scope
 
 Streaming (SSE), multi-turn memory, the Claude provider, write actions through the assistant, rate limiting of the support endpoint.
