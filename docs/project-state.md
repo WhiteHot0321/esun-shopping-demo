@@ -3,6 +3,10 @@
 Updated: 2026-12-13 (PR #47 merged as `294546f` on 2026-12-08; advanced-v2 was `c573ae2` before this update; no open PR); 2026-12-07 (PR #42 task 092 timezone, PR #43 Trivy 12-28, PR #38 RAG R2, PR #45 and PR #46 support follow-ups all merged; advanced-v2 @ `31327c8`; no open PR at this time); 2026-12-05 (task 088 Spring Boot 4 branch merged with advanced-v2 f678fe6, PR #28 merged into advanced-v2 as 63be75e on 2026-12-05); 2026-11-16 (Phase 3.3 closeout PRs #17-#24 merged into advanced-v2; Phase 3.3 still not complete); Phase 4.#3 M0 merged via PR #14
 Baseline: advanced-v2 @ becec89 (merge of PR #14)
 
+## Phase 4.#5 M4 ops dashboard (task 095) — 2026-12-13 (branch `feature/phase4-5-ops-dashboard-v2`, PR open, not merged; Low)
+
+`GET /api/admin/dashboard` (ADMIN only) and `OpsDashboardPanel`. It had already been written once on `feature/phase4-5-ops-dashboard` (2026-10-23, never merged); that code was ported and adapted to task 092 (Taipei wall-clock storage), and the old branch is left untouched with its unrelated commits. Full `mvn -B clean test` 449 / 0 failures / 1 skipped with JaCoCo met (before the last two query changes; the dashboard tests are 24/24 after them), Vitest 113/113, browser walkthrough matched the database. Codex review PASS on the third round. **Owner decision open:** three order/payment queries still scan their tables; indexes need a migration. Details: `docs/tasks/095-phase4-5-ops-dashboard.md`.
+
 ## CI red on `advanced-v2`: frontend image, waiting for Caddy — 2026-12-13
 
 Run `49090807630` (`5e74711`, after PR #49): the backend glibc findings are gone, but `docker-build` fails on the frontend image, CVE-2026-116591 (HIGH) in `github.com/klauspost/compress` v1.20.1 inside `usr/bin/caddy`, fixed in 1.20.2. Caddy v2.11.9 is still the newest release; its `master` already uses 1.20.3. **Owner decision: wait for a new Caddy release; no Trivy exception added.** Until then `advanced-v2` and PRs based on it stay red at `docker-build`, `publish-image` is skipped, and PR #48 waits. The separate Caddy exception CVE-2026-78661 expires 2026-12-28; the same new release may resolve both.
