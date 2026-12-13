@@ -5,7 +5,7 @@ Baseline: advanced-v2 @ becec89 (merge of PR #14)
 
 ## Support prompt: no unstated advice (task 094 #2) — 2026-12-13 (branch `claude/support-prompt-no-unstated-advice`, PR open, not merged)
 
-Three prompt rules added. Same-request replay on real `qwen3:8b`: order answers asked for payment data 4/20 before and 0/20 after, and pushed payment or cancellation warnings 16/20 before and 0/20 after. Trade-off: the member gift question now points to the product list only 2/10 (was 10/10). Full `mvn -B clean test` 427 tests / 0 failures / 1 skipped, JaCoCo met. Independent check (094 2C) not run. Details: task 090, "Prompt follow-up: unstated advice and silent data".
+Three prompt rules added. Same-request replay on real `qwen3:8b`: order answers asked for payment data 4/20 before and 0/20 after, and pushed payment or cancellation warnings 16/20 before and 0/20 after. A first version pointed the member gift question to the product list only 2/10; a follow-up sentence restored it to 20/20 with payment requests still 0/20. Full `mvn -B clean test` on the first version: 427 tests / 0 failures / 1 skipped, JaCoCo met; the follow-up ran the two unit classes locally and relies on PR CI for the rest. Independent check (094 2C) not run. Details: task 090, "Prompt follow-up: unstated advice and silent data".
 
 ## Closeout prompts (task 094) — 2026-12-13
 

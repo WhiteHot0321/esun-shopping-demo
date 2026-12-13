@@ -662,6 +662,23 @@ S7 answers only 「資料中沒有這項資訊。」 8 of 10 times and drops the
 **Limits.** One machine, one model, one order and one reference set per question; 20 or 10 samples show direction, not a rate.
 0 of 20 does not mean the model can never ask for payment data; only a code-side filter could guarantee that, and none was added.
 
+### Gift-question fix (same day, owner decision)
+
+「需要找商品時請使用者瀏覽商品列表。」 is now 「使用者在找商品或想要推薦時，即使資料中沒有答案，也一定要請他瀏覽商品列表。」
+(shared). Red first: `SupportServiceTest` 1 of 10 failed; after the change `SupportServiceTest` 10/10 and `SupportOrderToolsTest` 9/9.
+Docker was not started again, so the integration test and full suite for this commit run only in CI. The same recorded requests
+were replayed with just that sentence swapped (not a new end-to-end run):
+
+| # | runs | measure | result |
+|---|---|---|---|
+| S4 | 20 | asks for payment data / pushes payment or warns of cancellation | 0 / 0 |
+| G1 | 20 | says 「目前沒有提供」 | 0 |
+| S3 | 20 | points to the product list | 20 |
+| S7 | 20 | points to the product list | **20** (was 2 of 10) |
+| S1 | 10 | asks for a login | 10 |
+
+Still terse: most answers to uncovered questions open with 「資料中沒有這項資訊」.
+
 ## Out of scope
 
 Streaming (SSE), multi-turn memory, the Claude provider, write actions through the assistant, rate limiting of the support endpoint.
