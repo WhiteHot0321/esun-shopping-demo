@@ -1,0 +1,236 @@
+{
+  "started": "2026-12-13T19:00:55+0800",
+  "container": "esun-sqlperf-app-0269b0b9",
+  "migrations": [
+    "V1__baseline_schema.sql",
+    "V2__member_admin.sql",
+    "V3__rag_policy_source.sql"
+  ],
+  "seed_seconds": 20.4,
+  "mysql": {
+    "version": "8.0.46",
+    "buffer_pool_mb": 128,
+    "isolation": "REPEATABLE-READ"
+  },
+  "host_cpus": 16,
+  "reco_ttl0": {
+    "label": "cache TTL 0s",
+    "sequential_same_key": {
+      "first_call_ms": 412.3,
+      "rest": {
+        "n": 19,
+        "median_ms": 371.4,
+        "p95_ms": 398.9,
+        "max_ms": 407.0
+      },
+      "db": {
+        "stmt_count_per_call": 12.2,
+        "stmt_ms_per_call": 362.07,
+        "reco_agg_count_per_call": 1.0,
+        "reco_agg_ms_per_call": 360.75,
+        "container_cpu_ms_per_call": 370.63,
+        "stmt_count": 244.0,
+        "stmt_ms": 7241.5,
+        "reco_agg_count": 20.0,
+        "reco_agg_ms": 7215.1,
+        "container_cpu_ms": 7412.7,
+        "http_calls": 20
+      }
+    },
+    "burst_cold_key": {
+      "callers": 32,
+      "latency": {
+        "n": 32,
+        "median_ms": 1086.3,
+        "p95_ms": 1682.0,
+        "max_ms": 1947.1
+      },
+      "db": {
+        "stmt_count_per_call": 11.88,
+        "stmt_ms_per_call": 521.88,
+        "reco_agg_count_per_call": 1.94,
+        "reco_agg_ms_per_call": 520.75,
+        "container_cpu_ms_per_call": 523.62,
+        "stmt_count": 380.0,
+        "stmt_ms": 16700.3,
+        "reco_agg_count": 62.0,
+        "reco_agg_ms": 16663.9,
+        "container_cpu_ms": 16756.0,
+        "http_calls": 32
+      }
+    },
+    "distinct_keys_all_miss": {
+      "latency": {
+        "n": 50,
+        "median_ms": 14.3,
+        "p95_ms": 327.0,
+        "max_ms": 336.5
+      },
+      "db": {
+        "stmt_count_per_call": 11.14,
+        "stmt_ms_per_call": 45.23,
+        "reco_agg_count_per_call": 1.14,
+        "reco_agg_ms_per_call": 44.21,
+        "container_cpu_ms_per_call": 46.61,
+        "stmt_count": 557.0,
+        "stmt_ms": 2261.6,
+        "reco_agg_count": 57.0,
+        "reco_agg_ms": 2210.3,
+        "container_cpu_ms": 2330.4,
+        "http_calls": 50
+      }
+    }
+  },
+  "reco_ttl30": {
+    "label": "cache TTL 30s",
+    "sequential_same_key": {
+      "first_call_ms": 390.0,
+      "rest": {
+        "n": 19,
+        "median_ms": 1.7,
+        "p95_ms": 23.8,
+        "max_ms": 26.5
+      },
+      "db": {
+        "stmt_count_per_call": 1.75,
+        "stmt_ms_per_call": 18.36,
+        "reco_agg_count_per_call": 0.05,
+        "reco_agg_ms_per_call": 18.2,
+        "container_cpu_ms_per_call": 20.81,
+        "stmt_count": 35.0,
+        "stmt_ms": 367.2,
+        "reco_agg_count": 1.0,
+        "reco_agg_ms": 364.0,
+        "container_cpu_ms": 416.2,
+        "http_calls": 20
+      }
+    },
+    "burst_cold_key": {
+      "callers": 32,
+      "latency": {
+        "n": 32,
+        "median_ms": 323.2,
+        "p95_ms": 324.7,
+        "max_ms": 325.1
+      },
+      "db": {
+        "stmt_count_per_call": 0.38,
+        "stmt_ms_per_call": 9.56,
+        "reco_agg_count_per_call": 0.06,
+        "reco_agg_ms_per_call": 9.52,
+        "container_cpu_ms_per_call": 11.07,
+        "stmt_count": 12.0,
+        "stmt_ms": 305.9,
+        "reco_agg_count": 2.0,
+        "reco_agg_ms": 304.5,
+        "container_cpu_ms": 354.3,
+        "http_calls": 32
+      }
+    },
+    "distinct_keys_all_miss": {
+      "latency": {
+        "n": 50,
+        "median_ms": 30.1,
+        "p95_ms": 322.0,
+        "max_ms": 345.7
+      },
+      "db": {
+        "stmt_count_per_call": 11.14,
+        "stmt_ms_per_call": 43.76,
+        "reco_agg_count_per_call": 1.14,
+        "reco_agg_ms_per_call": 42.74,
+        "container_cpu_ms_per_call": 45.17,
+        "stmt_count": 557.0,
+        "stmt_ms": 2188.2,
+        "reco_agg_count": 57.0,
+        "reco_agg_ms": 2136.9,
+        "container_cpu_ms": 2258.5,
+        "http_calls": 50
+      }
+    }
+  },
+  "orders": [
+    {
+      "concurrency": 8,
+      "orders": 200,
+      "status_codes": {
+        "200": 200
+      },
+      "wall_s": 3.39,
+      "throughput_per_s": 58.9,
+      "client_latency": {
+        "n": 200,
+        "median_ms": 126.8,
+        "p95_ms": 180.3,
+        "max_ms": 218.3
+      },
+      "hikari": {
+        "pool_max": 10.0,
+        "pending_peak_sampled": 0.0,
+        "active_peak_sampled": 8.0,
+        "samples": 84,
+        "acquire_count": 400.0,
+        "acquire_mean_ms": 0.009,
+        "acquire_max_ms_window": 1.11,
+        "usage_count": 400.0,
+        "usage_mean_ms": 60.758,
+        "usage_max_ms_window": 374.0
+      },
+      "innodb_row_lock": {
+        "waits": 199,
+        "wait_time_ms": 19451,
+        "current_waits_after": 0
+      },
+      "rw_transactions": {
+        "count": 400.0,
+        "total_ms": 24055.54,
+        "min_ms": 0.03,
+        "avg_ms": 60.14,
+        "max_ms": 200.84
+      }
+    },
+    {
+      "concurrency": 32,
+      "orders": 200,
+      "status_codes": {
+        "200": 200
+      },
+      "wall_s": 3.37,
+      "throughput_per_s": 59.3,
+      "client_latency": {
+        "n": 200,
+        "median_ms": 512.1,
+        "p95_ms": 625.8,
+        "max_ms": 770.1
+      },
+      "hikari": {
+        "pool_max": 10.0,
+        "pending_peak_sampled": 22.0,
+        "active_peak_sampled": 10.0,
+        "samples": 76,
+        "acquire_count": 400.0,
+        "acquire_mean_ms": 161.731,
+        "acquire_max_ms_window": 431.352,
+        "usage_count": 400.0,
+        "usage_mean_ms": 81.37,
+        "usage_max_ms_window": 374.0
+      },
+      "innodb_row_lock": {
+        "waits": 199,
+        "wait_time_ms": 27888,
+        "current_waits_after": 0
+      },
+      "rw_transactions": {
+        "count": 400.0,
+        "total_ms": 32294.6,
+        "min_ms": 0.02,
+        "avg_ms": 80.74,
+        "max_ms": 274.94
+      }
+    }
+  ],
+  "stock_after": {
+    "P00001": 999580,
+    "P00002": 999580
+  }
+}

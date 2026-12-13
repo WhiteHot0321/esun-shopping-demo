@@ -3,6 +3,10 @@
 Updated: 2026-12-13 (PR #47 merged as `294546f` on 2026-12-08; advanced-v2 was `c573ae2` before this update; no open PR); 2026-12-07 (PR #42 task 092 timezone, PR #43 Trivy 12-28, PR #38 RAG R2, PR #45 and PR #46 support follow-ups all merged; advanced-v2 @ `31327c8`; no open PR at this time); 2026-12-05 (task 088 Spring Boot 4 branch merged with advanced-v2 f678fe6, PR #28 merged into advanced-v2 as 63be75e on 2026-12-05); 2026-11-16 (Phase 3.3 closeout PRs #17-#24 merged into advanced-v2; Phase 3.3 still not complete); Phase 4.#3 M0 merged via PR #14
 Baseline: advanced-v2 @ becec89 (merge of PR #14)
 
+## Recommendation cache review and load check (task 094 #4) — 2026-12-13 (branch `claude/rec-cache-review-followup`, PR open, not merged)
+
+The Codex review of `PublicRecommendationCache` found two P2 (eviction of an entry being reloaded; non-atomic size cap). Both are fixed with red-first tests, which also closes the orphaned-entry gap from 081. Full `mvn -B clean test` 430 / 0 failures / 1 skipped, JaCoCo met. Re-measured with `app_load.py` (two runs): repeats of a hot key p50 about 380 ms → 1.8 ms with the 30 s cache; misses unchanged. Rate limiting stays deferred. Details: `docs/tasks/071`, "Review and load check".
+
 ## CI red on `advanced-v2`: frontend image, waiting for Caddy — 2026-12-13
 
 Run `49090807630` (`5e74711`, after PR #49): the backend glibc findings are gone, but `docker-build` fails on the frontend image, CVE-2026-116591 (HIGH) in `github.com/klauspost/compress` v1.20.1 inside `usr/bin/caddy`, fixed in 1.20.2. Caddy v2.11.9 is still the newest release; its `master` already uses 1.20.3. **Owner decision: wait for a new Caddy release; no Trivy exception added.** Until then `advanced-v2` and PRs based on it stay red at `docker-build`, `publish-image` is skipped, and PR #48 waits. The separate Caddy exception CVE-2026-78661 expires 2026-12-28; the same new release may resolve both.
@@ -117,12 +121,14 @@ The only unreconciled gap in #2 (order-history overlap with #11 was otherwise co
 
 ## Phase 3.3 deferred items — owner decision 2026-10-17
 
+**2026-12-13:** the owner decided not to start item 6 of task 094 for now (#18 B3 deployment on a real host and #21 host operations).
+
 The owner chose to defer the items below; Phase 3.3 is **closed with these deferred, not fully complete**. Nothing here was verified or implemented.
 
 - **#22:** real ECPay stage payment with an inbound callback recorded (needs stage values in `.env.prod`, currently `PAYMENT_PROVIDER=none`, and the owner completing the payment). The callback route fix is in `0b20f47`; `EcpayPaymentIntegrationTest` 10/10.
 - **#18 B3:** Actions deploy job and Environment approval (no remote host). Local equivalent: `scripts/deploy-tunnel.sh` (`6931ec7`).
 - **#21:** host firewall, SSH policy, TLS renewal, off-host backup and recovery from it (needs a VM and an off-host target).
-- **#20:** public recommendation-endpoint mitigation (~0.5 s DB CPU per call). The short-TTL cache is implemented (071, 2026-10-17). Still not done: load measurement and independent review; rate limiting needs a Caddy-level limit and stays deferred.
+- **#20:** public recommendation-endpoint mitigation (~0.5 s DB CPU per call). The short-TTL cache is implemented (071, 2026-10-17); load measured (081, again in 071 on 2026-12-13) and reviewed by Codex on 2026-12-13 (fixes in the 094 #4 PR, not merged). Still not done: rate limiting, which needs a Caddy-level limit and stays deferred.
 
 ## Phase 3.3 #18 B3 local deploy script — 2026-10-17
 
