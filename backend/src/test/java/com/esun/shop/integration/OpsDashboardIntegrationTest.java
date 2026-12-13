@@ -145,6 +145,18 @@ class OpsDashboardIntegrationTest extends AbstractMySqlIntegrationTest {
     }
 
     @Test
+    void aStatusTheEnumDoesNotKnowStillCounts() {
+        // order_status has no CHECK constraint: the rule is "not cancelled", not "one of the statuses we know today".
+        DashboardWindow day = DashboardWindow.today(Instant.parse("2031-08-01T04:00:00Z"));
+        order("unknown", "2031-08-01 12:00:00", 1, "RETURNED", "3.00");
+
+        OpsDashboardRepository.OrderTotals totals = repository.ordersCreated(day.localFrom(), day.localTo());
+
+        assertThat(totals.orderCount()).isEqualTo(1);
+        assertThat(totals.revenue()).isEqualByComparingTo(new BigDecimal("3.00"));
+    }
+
+    @Test
     void anEmptyDayHasZeroOrdersAndZeroRevenue() {
         DashboardWindow quiet = DashboardWindow.today(Instant.parse("2031-06-10T04:00:00Z"));
 

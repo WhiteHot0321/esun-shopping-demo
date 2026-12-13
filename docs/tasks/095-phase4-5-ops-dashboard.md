@@ -46,13 +46,14 @@ DB 數字快取一份、single-flight、失敗不快取；Redis 狀態每次即�
 | 查詢 | 存取方式 | 中位數 |
 |---|---|---|
 | 今日訂單／營收（原寫法 `order_status <> 'CANCELLED'`） | 全表掃 `shop_order` | 15.8 ms |
-| 今日訂單／營收（現在：`order_status IN (非取消的四種)`） | range scan `idx_shop_order_status`，約 200 列 | **0.78 ms** |
+| 今日訂單／營收（現在：先查實際存在的非取消狀態，再用 `IN`） | loose index scan 0.03 ms ＋ range scan 約 200 列 | **約 0.8 ms** |
 | 待付款 | 全表掃 `shop_order` | 13.1 ms |
 | 待退款 | 全表掃 `payment` | 11.9 ms |
 | 今日付款失敗 | 全表掃 `payment` | 14.7 ms |
 | 低庫存計數／清單 | 全表掃 `product`（清單另有 filesort） | 0.34 / 0.46 ms |
 
-IN 清單由 `OrderStatus` enum 推導，新增狀態不會漏算。合計約 41 ms，15 秒快取下最多每 15 秒一次，以目前規模可接受。
+IN 清單來自資料表（`SELECT DISTINCT … <> 'CANCELLED'`），不是 `OrderStatus` enum：`order_status` 沒有 CHECK 約束，
+語意要和原本的「不是已取消」一致。合計約 41 ms，15 秒快取下最多每 15 秒一次，以目前規模可接受。
 **仍有三條訂單／付款查詢是全表掃描**（待付款、待退款、今日付款失敗），成本隨資料量線性成長；沒有量過更大的資料量。
 要消除它們必須加索引（migration），094 3B 明定本項不動 schema，所以留給 owner 決定（第 6 節）。
 
@@ -67,7 +68,7 @@ IN 清單由 `OrderStatus` enum 推導，新增狀態不會漏算。合計約 41
 ## 5. 全套與瀏覽器走查
 
 - `mvn -B clean test`（`da6fa6f`）：449 tests / 0 failures / 1 skipped（本機限定的 eval），JaCoCo 門檻通過。
-- 之後的查詢改寫加了 1 個測試（每個非取消狀態都要計入；拿掉清單中的 `SHIPPED` 時此測試失敗，已還原）：儀表板測試 23/23。
+- 之後的查詢改寫加了 2 個測試（每個非取消狀態都要計入；enum 不認得的狀態也要計入，對只列 enum 的版本是紅的）：儀表板測試 24/24。
 - Vitest 113/113（面板 15：載入、空資料、錯誤、stale 等）；`npm run build` 通過。
 - 瀏覽器走查：（待填）
 
@@ -86,3 +87,7 @@ IN 清單由 `OrderStatus` enum 推導，新增狀態不會漏算。合計約 41
 - P3：`load()` 例外時，等待中的請求依序各自重試。
 
 處理：今日訂單查詢改走既有索引（第 3 節）；其餘索引需要 migration，超出本項範圍。P3 記為 follow-up，不修。
+
+**第 2 輪**（`5787951`）：FAIL。P2：IN 清單只認 enum，比原本的 `<> 'CANCELLED'` 窄（本 PR 的缺陷）。
+剩餘三條全表掃描判為「規格禁止本 PR 處理、需 owner 決定」，不算本 PR 缺陷；失敗重試維持 P3。
+處理：清單改由資料表查出，新增對應測試。
