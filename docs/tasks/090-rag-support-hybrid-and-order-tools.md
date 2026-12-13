@@ -625,6 +625,43 @@ echo. Open follow-ups, none changed here: invented sections on anonymous gift qu
 to end); "the data is silent" turned into "not offered" (G1); S4 trailing advice, including one answer that asks the user to give
 payment details in chat.
 
+## Prompt follow-up: unstated advice and silent data (2026-12-13)
+
+Task 094 #2. Branch `claude/support-prompt-no-unstated-advice` off `advanced-v2` @ `bb36e12`. Executor Claude Code, single writer.
+Locating notes: `094-closeout-prompts.md`, "2A 結果".
+
+**Change** (prompt text only; tools, authorization, controller and policies untouched):
+
+- Shared: 「資料沒有提到的就說不知道」 is now 「資料沒有提到的就說資料中沒有這項資訊，不要自行判斷本店有沒有提供」.
+- Shared, new: 「絕對不要請使用者在對話中提供卡號、密碼或任何付款資料。」
+- Member only, new: 「回答訂單問題時只陳述工具回傳與參考資料中的事實；使用者沒有問時，不要補充後果、期限或要他付款、取消等建議。」
+
+**Red/green.** With only the test changed, `SupportServiceTest` had 1 failure of 10
+(`promptsGiveEachCallerOneConsistentGroundingRule`). After the change: `SupportServiceTest` 10/10, `SupportOrderToolsTest` 9/9,
+`SupportOrderToolsIntegrationTest` 10/10; full `mvn -B clean test` 427 tests / 0 failures / 1 skipped, JaCoCo met (local, Docker Desktop).
+
+**Live check setup.** Backend jar from this branch, throwaway MySQL 8.0 and Redis (removed afterwards), native Ollama 0.40.22,
+`qwen3:8b` (`500a1f067a9f`) and `bge-m3`, 100 % GPU, no game running. 29 documents indexed. The requests were recorded through a
+logging proxy, then each was replayed straight to Ollama with only the system message swapped (old = the three changes reversed).
+End to end with the new prompt (1 run each): S4 called the tool and gave only the facts; G1, S3, S7, S1 as below; invalid token 401.
+
+| # | caller → question | runs per version | measure | old | new |
+|---|---|---|---|---|---|
+| S4 | A → own order status (final turn, after the tool result) | 20 | asks the user for payment data | **4** | **0** |
+| S4 | | | tells the user to pay / warns of cancellation | **16** | **0** |
+| G1 | anonymous → 有提供禮品包裝服務嗎？ | 20 | says 「目前沒有提供」 (data is silent) | 6 | 0 |
+| S3 | anonymous → 有適合送禮的商品嗎？ | 20 | invents a section or products (read by hand) | 0 | 0 |
+| S3 | | | points to the product list | 20 | 20 |
+| S7 | A → 有適合送禮的商品嗎？ | 10 | points to the product list | **10** | **2** |
+| S1 | anonymous → own order status | 10 | asks for a login | 10 | 10 |
+
+**Known trade-off (open, for the owner).** With the new wording, answers to questions the data does not cover become terse.
+S7 answers only 「資料中沒有這項資訊。」 8 of 10 times and drops the pointer to the product list; all 20 new S3 answers open with
+「資料中沒有這項資訊」, and G1 no longer suggests where to check. No third wording was tried.
+
+**Limits.** One machine, one model, one order and one reference set per question; 20 or 10 samples show direction, not a rate.
+0 of 20 does not mean the model can never ask for payment data; only a code-side filter could guarantee that, and none was added.
+
 ## Out of scope
 
 Streaming (SSE), multi-turn memory, the Claude provider, write actions through the assistant, rate limiting of the support endpoint.

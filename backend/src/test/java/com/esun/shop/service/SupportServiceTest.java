@@ -252,8 +252,13 @@ class SupportServiceTest {
         // Both: amounts are NT$ and no made-up sections. The rule names no concrete examples: the live run on
         // 2026-12-08 showed qwen3:8b repeating the prompt's own example words (禮品區／禮品包) in 7 of 7 gift answers.
         assertThat(List.of(anonymous.getValue(), member)).allSatisfy(prompt ->
-                assertThat(prompt).contains("新台幣（NT$）", "不要提到資料中沒有的商品分類、專區、活動或服務")
+                assertThat(prompt).contains("新台幣（NT$）", "不要提到資料中沒有的商品分類、專區、活動或服務",
+                                "不要自行判斷本店有沒有提供", "絕對不要請使用者在對話中提供卡號、密碼或任何付款資料")
                         .doesNotContain("禮品區", "禮品包"));
+        // Member only: tool results invited advice the data does not give ("pay soon or the order is cancelled",
+        // 2026-12-08 live run). The anonymous prompt keeps its one legitimate next step, asking for a login.
+        assertThat(member).contains("使用者沒有問時，不要補充後果、期限");
+        assertThat(anonymous.getValue()).doesNotContain("使用者沒有問時，不要補充後果、期限");
     }
 
     @Test
