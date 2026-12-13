@@ -9,8 +9,10 @@ import javax.sql.DataSource;
 import org.flywaydb.core.Flyway;
 import org.flywaydb.core.api.FlywayException;
 import org.junit.jupiter.api.Test;
+import org.springframework.core.io.FileSystemResource;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
+import org.springframework.jdbc.datasource.init.ResourceDatabasePopulator;
 import org.testcontainers.containers.MySQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
@@ -36,15 +38,16 @@ class FlywayAdoptionIntegrationTest {
     @Container
     static final MySQLContainer<?> INVALID = legacyChain(V1_LEGACY_SCRIPTS);
 
-    // The whole legacy chain, including the scripts that mirror Flyway V2/V3, as a fresh dev database gets it.
+    // The whole legacy chain, including the scripts that mirror Flyway V2/V3/V4, as a fresh dev database gets it.
     @Container
     static final MySQLContainer<?> FULL_LEGACY = legacyChain(Stream.concat(V1_LEGACY_SCRIPTS.stream(),
-            Stream.of("16_member_admin.sql", "17_rag_policy_source.sql")).toList());
+            Stream.of("16_member_admin.sql", "17_rag_policy_source.sql",
+                    "18_ops_dashboard_indexes.sql")).toList());
 
     @Test
     void migratesEmptySchemaAndAdoptsOnlyExactLegacyStructureWithoutChangingData() {
         Flyway emptyFlyway = flyway(dataSource(EMPTY));
-        assertThat(emptyFlyway.migrate().migrationsExecuted).isEqualTo(3);
+        assertThat(emptyFlyway.migrate().migrationsExecuted).isEqualTo(4);
         assertThat(emptyFlyway.migrate().migrationsExecuted).isZero();
         JdbcTemplate emptyJdbc = jdbc(EMPTY);
         assertThat(routineCount(emptyJdbc)).isEqualTo(3);
@@ -98,18 +101,37 @@ class FlywayAdoptionIntegrationTest {
         assertThat(legacyJdbc.queryForObject("SELECT COUNT(*) FROM flyway_schema_history WHERE success = 1 AND version = '1'", Integer.class)).isEqualTo(1);
         assertThat(legacyJdbc.queryForObject("SELECT COUNT(*) FROM flyway_schema_history WHERE success = 1 AND version = '2'", Integer.class)).isEqualTo(1);
         assertThat(legacyJdbc.queryForObject("SELECT COUNT(*) FROM flyway_schema_history WHERE success = 1 AND version = '3'", Integer.class)).isEqualTo(1);
+        assertThat(legacyJdbc.queryForObject("SELECT COUNT(*) FROM flyway_schema_history WHERE success = 1 AND version = '4'", Integer.class)).isEqualTo(1);
+        assertThat(dashboardIndexSignature(legacyJdbc)).isEqualTo(dashboardIndexSignature(emptyJdbc));
         assertThat(legacyFlyway.migrate().migrationsExecuted).isZero();
         assertThat(memberAdminColumnSignature(legacyJdbc)).isEqualTo(memberAdminColumnSignature(emptyJdbc));
         assertThat(memberStatusCheckClause(legacyJdbc)).isEqualTo(memberStatusCheckClause(emptyJdbc));
         assertThat(docEmbeddingColumnSignature(legacyJdbc)).isEqualTo(docEmbeddingColumnSignature(emptyJdbc));
 
-        // The legacy chain's 16/17 scripts must produce what Flyway V2/V3 produce.
+        // The legacy chain's 16/17/18 scripts must produce what Flyway V2/V3/V4 produce.
         JdbcTemplate fullLegacyJdbc = jdbc(FULL_LEGACY);
         assertThat(memberAdminColumnSignature(fullLegacyJdbc)).isEqualTo(memberAdminColumnSignature(emptyJdbc));
         assertThat(memberStatusCheckClause(fullLegacyJdbc)).isEqualTo(memberStatusCheckClause(emptyJdbc));
         assertThat(docEmbeddingColumnSignature(fullLegacyJdbc)).isEqualTo(docEmbeddingColumnSignature(emptyJdbc))
                 .contains("source_type|enum('product','faq','policy')|NO|<NULL>",
                         "embed_model|varchar(100)|YES|<NULL>");
+        assertThat(dashboardIndexSignature(fullLegacyJdbc)).isEqualTo(dashboardIndexSignature(emptyJdbc))
+                .containsExactly("payment|idx_payment_status_updated|1|status", "payment|idx_payment_status_updated|2|updated_at",
+                        "shop_order|idx_shop_order_pay_status|1|pay_status", "shop_order|idx_shop_order_pay_status|2|order_status");
+
+        // 18 is run by hand on existing dev databases, so a second run must be a no-op.
+        new ResourceDatabasePopulator(new FileSystemResource("DB/18_ops_dashboard_indexes.sql")).execute(dataSource(FULL_LEGACY));
+        assertThat(dashboardIndexSignature(fullLegacyJdbc)).hasSize(4);
+    }
+
+    private static List<String> dashboardIndexSignature(JdbcTemplate jdbc) {
+        return jdbc.queryForList("""
+                SELECT CONCAT(table_name, '|', index_name, '|', seq_in_index, '|', column_name)
+                FROM information_schema.statistics
+                WHERE table_schema = DATABASE()
+                  AND index_name IN ('idx_shop_order_pay_status', 'idx_payment_status_updated')
+                ORDER BY table_name, index_name, seq_in_index
+                """, String.class);
     }
 
     private static MySQLContainer<?> legacyChain(List<String> scripts) {

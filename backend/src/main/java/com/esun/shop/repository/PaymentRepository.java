@@ -28,6 +28,13 @@ public class PaymentRepository {
             FROM payment
             """;
 
+    /**
+     * Keeps the order-scoped status updates on idx_payment_order. For an order with several attempts MySQL would
+     * otherwise pick idx_payment_status_updated and gap-lock a status range, so other orders could not open an attempt
+     * and two concurrent retries could deadlock (docs/tasks/096).
+     */
+    private static final String UPDATE_BY_ORDER = "UPDATE /*+ INDEX(payment idx_payment_order) */ payment ";
+
     private final JdbcTemplate jdbcTemplate;
 
     public PaymentRepository(JdbcTemplate jdbcTemplate) {
@@ -82,7 +89,7 @@ public class PaymentRepository {
 
     /** Closes the order's live (INITIATED) attempt, if any; call with the order row locked. */
     public void closeOpenAttempts(String orderId, String reason) {
-        jdbcTemplate.update("UPDATE payment SET status = 'FAILED', failure_reason = ?, updated_at = ? "
+        jdbcTemplate.update(UPDATE_BY_ORDER + "SET status = 'FAILED', failure_reason = ?, updated_at = ? "
                 + "WHERE order_id = ? AND status = 'INITIATED'", reason, LocalDateTime.now(), orderId);
     }
 
@@ -99,9 +106,9 @@ public class PaymentRepository {
      */
     public void settleOnCancel(String orderId) {
         LocalDateTime now = LocalDateTime.now();
-        jdbcTemplate.update("UPDATE payment SET status = 'FAILED', failure_reason = 'ORDER_CANCELLED', updated_at = ? "
-                + "WHERE order_id = ? AND status = 'INITIATED'", now, orderId);
-        jdbcTemplate.update("UPDATE payment SET status = 'REFUND_REQUIRED', failure_reason = 'ORDER_CANCELLED', "
+        jdbcTemplate.update(UPDATE_BY_ORDER + "SET status = 'FAILED', failure_reason = 'ORDER_CANCELLED', "
+                + "updated_at = ? WHERE order_id = ? AND status = 'INITIATED'", now, orderId);
+        jdbcTemplate.update(UPDATE_BY_ORDER + "SET status = 'REFUND_REQUIRED', failure_reason = 'ORDER_CANCELLED', "
                 + "updated_at = ? WHERE order_id = ? AND status = 'SUCCEEDED'", now, orderId);
     }
 
