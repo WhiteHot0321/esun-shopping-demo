@@ -500,6 +500,8 @@ curl -s http://localhost:11434/api/tags
 - 訂單內容只出現在模型的文字回答中，`sources` 不含訂單條目。
 
 > 既有的開發資料庫（已建立的 `esun-shopping_dev-mysql-data` volume）不會重跑 initdb，需手動套用一次 `backend/DB/17_rag_policy_source.sql`（可重複執行）；Flyway 環境由 `V3__rag_policy_source.sql` 自動套用。
+>
+> 同樣地，營運儀表板的查詢索引要手動套用一次 `backend/DB/18_ops_dashboard_indexes.sql`（可重複執行）；Flyway 環境由 `V4__ops_dashboard_indexes.sql` 自動套用。
 
 ### API 範例
 
