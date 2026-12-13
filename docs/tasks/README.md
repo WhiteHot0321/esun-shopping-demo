@@ -103,3 +103,4 @@
 | [091-rag-r2-order-tools-review-request.md](091-rag-r2-order-tools-review-request.md) | 091 — Review request: support order tools + optional auth on /api/support/ask (090 R2, critical) |
 | [092-timezone-taipei.md](092-timezone-taipei.md) | 092 — Taipei timezone for MySQL, JVM and JDBC (DB-default timestamps were 8 h early) |
 | [093-trivy-caddy-2026-12.md](093-trivy-caddy-2026-12.md) | 093 — Trivy exception CVE-2026-78661 (Caddy) renewed to 2026-12-28 (fix on Caddy master, not yet released) |
+| [094-closeout-prompts.md](094-closeout-prompts.md) | 094 收尾提示詞（Caddy 以外的剩餘項目，A/B/C 拆段） |
