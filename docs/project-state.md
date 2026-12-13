@@ -1,6 +1,6 @@
 # Verified project state
 
-Updated: 2026-12-07 (PR #42 task 092 timezone, PR #43 Trivy 12-28, PR #38 RAG R2, PR #45 and PR #46 support follow-ups all merged; advanced-v2 @ `31327c8`; no open PR at this time); 2026-12-05 (task 088 Spring Boot 4 branch merged with advanced-v2 f678fe6, PR #28 merged into advanced-v2 as 63be75e on 2026-12-05); 2026-11-16 (Phase 3.3 closeout PRs #17-#24 merged into advanced-v2; Phase 3.3 still not complete); Phase 4.#3 M0 merged via PR #14
+Updated: 2026-12-13 (PR #47 merged as `294546f` on 2026-12-08; advanced-v2 was `c573ae2` before this update; no open PR); 2026-12-07 (PR #42 task 092 timezone, PR #43 Trivy 12-28, PR #38 RAG R2, PR #45 and PR #46 support follow-ups all merged; advanced-v2 @ `31327c8`; no open PR at this time); 2026-12-05 (task 088 Spring Boot 4 branch merged with advanced-v2 f678fe6, PR #28 merged into advanced-v2 as 63be75e on 2026-12-05); 2026-11-16 (Phase 3.3 closeout PRs #17-#24 merged into advanced-v2; Phase 3.3 still not complete); Phase 4.#3 M0 merged via PR #14
 Baseline: advanced-v2 @ becec89 (merge of PR #14)
 
 ## Closeout prompts (task 094) — 2026-12-13
@@ -61,7 +61,7 @@ indexing is skipped with a warning (missing `embed_model` column) and the assist
 
 ## Stale Docker layer cache broke the image gate — 2026-12-05 (branch `fix/ci-stale-package-cache`)
 
-The advanced-v2 run after merging PR #27 failed `docker-build` on the frontend image: 7 fixable HIGH findings in Alpine packages (busybox/ssl_client CVE-2026-140044, libcrypto3/libssl3 CVE-2026-107494 and CVE-2026-124709) published after 2026-11-30. The Dockerfile already runs `apk upgrade`, but the CI log shows that layer as `CACHED` (`cache-from: type=gha`), so the upgrade never re-ran and Alpine's fixed versions (busybox 1.37.0-r32, openssl 3.5.10-r0, available on a fresh `apk upgrade`) were not picked up. Fix: both Dockerfiles declare `ARG PACKAGES_REFRESH` before their package layer and all four CI build steps pass `PACKAGES_REFRESH=${{ github.run_id }}`, so that layer is rebuilt on every run. Verified locally: a build with a new value has the fixed versions and Trivy 0.74.0 (same flags and `.trivyignore.yaml` as CI) reports 0 findings for the OS packages and for `usr/bin/caddy`; actionlint clean. Not yet confirmed on GitHub Actions.
+The advanced-v2 run after merging PR #27 failed `docker-build` on the frontend image: 7 fixable HIGH findings in Alpine packages (busybox/ssl_client CVE-2026-140044, libcrypto3/libssl3 CVE-2026-107494 and CVE-2026-124709) published after 2026-11-30. The Dockerfile already runs `apk upgrade`, but the CI log shows that layer as `CACHED` (`cache-from: type=gha`), so the upgrade never re-ran and Alpine's fixed versions (busybox 1.37.0-r32, openssl 3.5.10-r0, available on a fresh `apk upgrade`) were not picked up. Fix: both Dockerfiles declare `ARG PACKAGES_REFRESH` before their package layer and all four CI build steps pass `PACKAGES_REFRESH=${{ github.run_id }}`, so that layer is rebuilt on every run. Verified locally: a build with a new value has the fixed versions and Trivy 0.74.0 (same flags and `.trivyignore.yaml` as CI) reports 0 findings for the OS packages and for `usr/bin/caddy`; actionlint clean. Confirmed on GitHub Actions: run `47459979505` (2026-12-05, `b2acf71`, the advanced-v2 push after PR #35 merged) passed `docker-build` and `publish-image`; `deploy` was skipped.
 
 ## Support prompt follow-ups and staff channel (task 090) — 2026-12-06 and 2026-12-07 (PR #45 merged as `a720813` on 12-06; PR #46 merged as `31327c8` on 12-07)
 
@@ -69,7 +69,7 @@ PR #45 fixed one grounding rule per caller, bounded tool-call replay and the fol
 
 ## Trivy exception CVE-2026-78661 (Caddy) renewed again — 2026-12-06 (branch `chore/trivy-caddy-fix`, task 093; merged as PR #43, `6647d17`)
 
-Upstream has the fix on Caddy `master` (`31f9f0cb`, x/net 0.62.0, 2026-11-06) but no release carries it: newest release is still v2.11.9 (x/net 0.60.0, also on branch `2.11`), `caddy:2-alpine` equals `2.11.9-alpine`, and a `v2.11.10` milestone exists without a date. The owner chose to renew: `expired_at` 2026-12-14 -> **2026-12-28** (only `.trivyignore.yaml` changed besides docs). Checked from public sources only; Trivy was not run locally (Docker daemon down), so the scan result rests on CI. Next: by 2026-12-28 check for v2.11.10 and delete the entry if the image carries x/net >= 0.62.0. Evidence: `docs/tasks/093-trivy-caddy-2026-12.md`.
+Upstream has the fix on Caddy `master` (`31f9f0cb`, x/net 0.62.0, 2026-11-06) but no release carries it: newest release is still v2.11.9 (x/net 0.60.0, also on branch `2.11`), `caddy:2-alpine` equals `2.11.9-alpine`, and a `v2.11.10` milestone exists without a date. The owner chose to renew: `expired_at` 2026-12-14 -> **2026-12-28** (only `.trivyignore.yaml` changed besides docs). Checked from public sources only; Trivy was not run locally (Docker daemon down), so the scan result rests on CI. Next: by 2026-12-28 check for v2.11.10 and delete the entry if the image carries x/net >= 0.62.0. Re-checked 2026-12-13: still no v2.11.10 release (newest v2.11.9, 2026-11-05; `caddy:2-alpine` was also last pushed 2026-11-05); the owner chose not to renew yet, so the exception expires 2026-12-28. Evidence: `docs/tasks/093-trivy-caddy-2026-12.md`.
 
 ## Trivy exception CVE-2026-78661 (Caddy) renewed — 2026-11-26 (branch `chore/trivy-caddy-2026-11`, task 087; superseded by the 2026-12-06 renewal above, PR #43)
 
@@ -118,7 +118,7 @@ The owner chose to defer the items below; Phase 3.3 is **closed with these defer
 - **#22:** real ECPay stage payment with an inbound callback recorded (needs stage values in `.env.prod`, currently `PAYMENT_PROVIDER=none`, and the owner completing the payment). The callback route fix is in `0b20f47`; `EcpayPaymentIntegrationTest` 10/10.
 - **#18 B3:** Actions deploy job and Environment approval (no remote host). Local equivalent: `scripts/deploy-tunnel.sh` (`6931ec7`).
 - **#21:** host firewall, SSH policy, TLS renewal, off-host backup and recovery from it (needs a VM and an off-host target).
-- **#20:** public recommendation-endpoint mitigation (~0.5 s DB CPU per call); proposed option: short-TTL cache.
+- **#20:** public recommendation-endpoint mitigation (~0.5 s DB CPU per call). The short-TTL cache is implemented (071, 2026-10-17). Still not done: load measurement and independent review; rate limiting needs a Caddy-level limit and stays deferred.
 
 ## Phase 3.3 #18 B3 local deploy script — 2026-10-17
 
