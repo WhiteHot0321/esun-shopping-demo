@@ -45,14 +45,16 @@ DB 數字快取一份、single-flight、失敗不快取；Redis 狀態每次即�
 
 | 查詢 | 存取方式 | 中位數 |
 |---|---|---|
-| 今日訂單／營收 | 全表掃 `shop_order` | 15.8 ms |
+| 今日訂單／營收（原寫法 `order_status <> 'CANCELLED'`） | 全表掃 `shop_order` | 15.8 ms |
+| 今日訂單／營收（現在：`order_status IN (非取消的四種)`） | range scan `idx_shop_order_status`，約 200 列 | **0.78 ms** |
 | 待付款 | 全表掃 `shop_order` | 13.1 ms |
 | 待退款 | 全表掃 `payment` | 11.9 ms |
 | 今日付款失敗 | 全表掃 `payment` | 14.7 ms |
-| 低庫存計數／清單 | 全表掃 `product` | 0.34 / 0.46 ms |
+| 低庫存計數／清單 | 全表掃 `product`（清單另有 filesort） | 0.34 / 0.46 ms |
 
-合計約 56 ms，15 秒快取下最多每 15 秒一次，現在的規模可接受。全表掃描會隨訂單數線性成長（100 萬訂單估約 0.5 s，未量測）。
-**本項不加索引**（需要 migration，超出範圍）。
+IN 清單由 `OrderStatus` enum 推導，新增狀態不會漏算。合計約 41 ms，15 秒快取下最多每 15 秒一次，以目前規模可接受。
+**仍有三條訂單／付款查詢是全表掃描**（待付款、待退款、今日付款失敗），成本隨資料量線性成長；沒有量過更大的資料量。
+要消除它們必須加索引（migration），094 3B 明定本項不動 schema，所以留給 owner 決定（第 6 節）。
 
 ## 4. 測試
 
@@ -64,11 +66,23 @@ DB 數字快取一份、single-flight、失敗不快取；Redis 狀態每次即�
 
 ## 5. 全套與瀏覽器走查
 
-（待填）
+- `mvn -B clean test`（`da6fa6f`）：449 tests / 0 failures / 1 skipped（本機限定的 eval），JaCoCo 門檻通過。
+- 之後的查詢改寫加了 1 個測試（每個非取消狀態都要計入；拿掉清單中的 `SHIPPED` 時此測試失敗，已還原）：儀表板測試 23/23。
+- Vitest 113/113（面板 15：載入、空資料、錯誤、stale 等）；`npm run build` 通過。
+- 瀏覽器走查：（待填）
 
 ## 6. Follow-up（本項未做）
 
-- `shop_order(created_at)`、`shop_order(pay_status)`、`payment(status, updated_at)` 索引（需 `V4__*.sql` 與 `backend/DB/` 雙路徑）。
+- **需 owner 決定**：`shop_order(pay_status, order_status)`、`payment(status, updated_at)` 索引（需 `V4__*.sql` 與 `backend/DB/` 雙路徑）。
+- 查詢失敗時不快取，等待中的請求會依序各自重試 DB（沒有退避）；僅 ADMIN 會打到。
 - 系統關閉原因抽成共用常數。
 - `requireAdmin` 在多個 controller 重複。
 - 舊分支 `feature/phase4-5-ops-dashboard` 的無關 commit 去留。
+
+## 7. 3C 審查（Codex，唯讀）
+
+**第 1 輪**（`da6fa6f`）：FAIL。授權、午夜邊界、金額精度、個資、前端錯誤處理皆無問題。
+- P2：聚合查詢缺少可用的前導索引（全表掃描）。
+- P3：`load()` 例外時，等待中的請求依序各自重試。
+
+處理：今日訂單查詢改走既有索引（第 3 節）；其餘索引需要 migration，超出本項範圍。P3 記為 follow-up，不修。

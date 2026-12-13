@@ -1,5 +1,6 @@
 package com.esun.shop.integration;
 
+import com.esun.shop.model.OrderStatus;
 import com.esun.shop.repository.OpsDashboardRepository;
 import com.esun.shop.service.DashboardWindow;
 import tools.jackson.databind.JsonNode;
@@ -129,6 +130,18 @@ class OpsDashboardIntegrationTest extends AbstractMySqlIntegrationTest {
         assertThat(totals.orderCount()).isEqualTo(4);
         assertThat(totals.revenue()).isEqualByComparingTo(new BigDecimal("23.75"));
         assertThat(totals.revenue().scale()).isEqualTo(2);
+    }
+
+    @Test
+    void everyStatusExceptCancelledCountsTowardsTheDay() {
+        DashboardWindow day = DashboardWindow.today(Instant.parse("2031-07-01T04:00:00Z"));
+        for (OrderStatus status : OrderStatus.values()) {
+            order("s" + status.ordinal(), "2031-07-01 12:00:00", 1, status.name(), "1.00");
+        }
+
+        OpsDashboardRepository.OrderTotals totals = repository.ordersCreated(day.localFrom(), day.localTo());
+
+        assertThat(totals.orderCount()).isEqualTo(OrderStatus.values().length - 1);
     }
 
     @Test

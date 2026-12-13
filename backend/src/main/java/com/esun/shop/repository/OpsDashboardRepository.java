@@ -1,12 +1,15 @@
 package com.esun.shop.repository;
 
+import com.esun.shop.model.OrderStatus;
 import com.esun.shop.model.PayStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
+import java.util.EnumSet;
 import java.util.List;
+import java.util.stream.Collectors;
 
 /** Read-only aggregates for the admin dashboard. Window bounds are Taipei wall-clock (see DashboardWindow). */
 @Repository
@@ -23,6 +26,14 @@ public class OpsDashboardRepository {
     static final List<String> SYSTEM_CLOSURE_REASONS =
             List.of("ORDER_CANCELLED", "SUPERSEDED_BY_RETRY", "SUPERSEDED_BY_LATE_SUCCESS");
 
+    /**
+     * Every status except CANCELLED, spelled out so MySQL can range-scan idx_shop_order_status (order_status,
+     * created_at); {@code <> 'CANCELLED'} reads the whole table. Derived from the enum so a new status is included.
+     */
+    private static final String LIVE_STATUSES = EnumSet.complementOf(EnumSet.of(OrderStatus.CANCELLED)).stream()
+            .map(status -> "'" + status.name() + "'")
+            .collect(Collectors.joining(", "));
+
     private final JdbcTemplate jdbcTemplate;
 
     public OpsDashboardRepository(JdbcTemplate jdbcTemplate) {
@@ -31,11 +42,9 @@ public class OpsDashboardRepository {
 
     /** Orders created in {@code [from, to)} that are not cancelled; revenue counts only those already paid. */
     public OrderTotals ordersCreated(LocalDateTime from, LocalDateTime to) {
-        return jdbcTemplate.queryForObject("""
-                SELECT COUNT(*), COALESCE(SUM(CASE WHEN pay_status = ? THEN price ELSE 0 END), 0)
-                FROM shop_order
-                WHERE created_at >= ? AND created_at < ? AND order_status <> 'CANCELLED'
-                """,
+        return jdbcTemplate.queryForObject(
+                "SELECT COUNT(*), COALESCE(SUM(CASE WHEN pay_status = ? THEN price ELSE 0 END), 0) FROM shop_order "
+                        + "WHERE order_status IN (" + LIVE_STATUSES + ") AND created_at >= ? AND created_at < ?",
                 (rs, n) -> new OrderTotals(rs.getLong(1), rs.getBigDecimal(2).setScale(2)),
                 PayStatus.PAID.ordinal(), from, to);
     }
