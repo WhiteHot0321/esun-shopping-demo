@@ -3,6 +3,10 @@
 Updated: 2026-12-13 (PR #47 merged as `294546f` on 2026-12-08; advanced-v2 was `c573ae2` before this update; no open PR); 2026-12-07 (PR #42 task 092 timezone, PR #43 Trivy 12-28, PR #38 RAG R2, PR #45 and PR #46 support follow-ups all merged; advanced-v2 @ `31327c8`; no open PR at this time); 2026-12-05 (task 088 Spring Boot 4 branch merged with advanced-v2 f678fe6, PR #28 merged into advanced-v2 as 63be75e on 2026-12-05); 2026-11-16 (Phase 3.3 closeout PRs #17-#24 merged into advanced-v2; Phase 3.3 still not complete); Phase 4.#3 M0 merged via PR #14
 Baseline: advanced-v2 @ becec89 (merge of PR #14)
 
+## CI red on `advanced-v2`: frontend image, waiting for Caddy — 2026-12-13
+
+Run `49090807630` (`5e74711`, after PR #49): the backend glibc findings are gone, but `docker-build` fails on the frontend image, CVE-2026-116591 (HIGH) in `github.com/klauspost/compress` v1.20.1 inside `usr/bin/caddy`, fixed in 1.20.2. Caddy v2.11.9 is still the newest release; its `master` already uses 1.20.3. **Owner decision: wait for a new Caddy release; no Trivy exception added.** Until then `advanced-v2` and PRs based on it stay red at `docker-build`, `publish-image` is skipped, and PR #48 waits. The separate Caddy exception CVE-2026-78661 expires 2026-12-28; the same new release may resolve both.
+
 ## Closeout prompts (task 094) — 2026-12-13
 
 Every remaining item except the Caddy exception is now a ready-to-run prompt in `docs/tasks/094-closeout-prompts.md`, split into A (read-only) / B (implement) / C (verify): state-file sync, support prompt follow-ups from 090, Phase 4.#5 M4 ops dashboard (refreshed from 073; its task file is now 095 because 075 is taken), #20 cache review and load check, #22 ECPay stage payment (owner pays), #18 B3 / #21 (need a VM). None of them has been started. Caddy (CVE-2026-78661, expires 2026-12-28): re-checked 2026-12-13, still no v2.11.10 release; owner chose not to renew yet.
