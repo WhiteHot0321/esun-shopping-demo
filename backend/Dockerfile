@@ -10,10 +10,12 @@ RUN mvn -B -DskipTests clean package
 FROM eclipse-temurin:17-jre
 WORKDIR /app
 
-# Changing this value (CI passes the run id) re-runs the package install below instead of reusing a cached layer.
+# Changing this value (CI passes the run id) re-runs the package upgrade below instead of reusing a cached layer.
 ARG PACKAGES_REFRESH=manual
+# The base tag lags behind Ubuntu security updates, so upgrade what it ships (docs/tasks/089).
 # curl is only used by docker-compose's HEALTHCHECK against the management port.
 RUN apt-get update \
+    && DEBIAN_FRONTEND=noninteractive apt-get upgrade -y \
     && apt-get install -y --no-install-recommends curl \
     && rm -rf /var/lib/apt/lists/*
 
