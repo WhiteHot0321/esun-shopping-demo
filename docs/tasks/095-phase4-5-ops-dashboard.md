@@ -70,7 +70,10 @@ IN 清單來自資料表（`SELECT DISTINCT … <> 'CANCELLED'`），不是 `Ord
 - `mvn -B clean test`（`da6fa6f`）：449 tests / 0 failures / 1 skipped（本機限定的 eval），JaCoCo 門檻通過。
 - 之後的查詢改寫加了 2 個測試（每個非取消狀態都要計入；enum 不認得的狀態也要計入，對只列 enum 的版本是紅的）：儀表板測試 24/24。
 - Vitest 113/113（面板 15：載入、空資料、錯誤、stale 等）；`npm run build` 通過。
-- 瀏覽器走查：（待填）
+- 瀏覽器走查（built-in browser，本機 dev：拋棄式 MySQL ＋ `80ba6e3` 的 jar ＋ Vite）：ADMIN 登入後面板正常，console 無錯誤；
+  今日訂單 5、營收 NT$101,600、待付款 2、低庫存 P001（5 件）與直接查 DB 一致；Redis 顯示「未啟用」。
+  非 ADMIN 不顯示入口／403 只由自動測試涵蓋，沒有在瀏覽器重走。
+- `.claude/launch.json` 的 `frontend-dev` 缺少工作目錄，走查時暫時加 `--prefix frontend`，事後還原（舊版走查就記過這點）。
 
 ## 6. Follow-up（本項未做）
 
@@ -91,3 +94,5 @@ IN 清單來自資料表（`SELECT DISTINCT … <> 'CANCELLED'`），不是 `Ord
 **第 2 輪**（`5787951`）：FAIL。P2：IN 清單只認 enum，比原本的 `<> 'CANCELLED'` 窄（本 PR 的缺陷）。
 剩餘三條全表掃描判為「規格禁止本 PR 處理、需 owner 決定」，不算本 PR 缺陷；失敗重試維持 P3。
 處理：清單改由資料表查出，新增對應測試。
+
+**第 3 輪**（`80ba6e3`）：**PASS**，沒有本 PR 的 P1/P2。P3：兩段查詢之間若出現全新的非取消狀態，該次回應不會計入。
