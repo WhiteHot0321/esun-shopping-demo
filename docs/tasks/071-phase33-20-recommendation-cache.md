@@ -68,10 +68,18 @@ runs have different data. The script needs `JWT_SECRET` in its environment now (
 | 50 distinct keys (all misses) | latency p50 / p95 (ms) | 27.5 / 308.5 → 19.6 / 340.5 | 14.3 / 327.0 → 30.1 / 322.0 |
 | | container CPU per call (ms) | 34.7 → 37.1 | 46.6 → 45.2 |
 
-Reading: repeats of a key and a burst on one key cost one load instead of one per request; keys that miss gain nothing. The
+Reading: repeats of a key cost one load instead of one per request, and a burst on one key cost one or two instead
+of 30 or 62; keys that miss gain nothing. The
 ordering scenario (cache on only) returned 200 for all 400 orders per run at about 59-60 orders/s; it is not a comparison.
 
 Limits: 19-50 samples per cell and two runs, so p95 is close to the maximum and shows direction only; the burst costs differ by
 an order of magnitude between runs because the data differ; why run 1 counted 30 aggregates for 32 uncached calls was not
 investigated. Rate limiting remains deferred.
+
+### 4C: independent acceptance (Codex, read-only, 2026-12-13) — **PASS**
+
+No P1/P2. Both 4A findings are fixed with red-to-green tests, and the table matches the two JSON files. Static review only.
+
+P3: the two groups are not a pure TTL comparison, because TTL 30 runs second with a warmer buffer pool (disclosed above); the
+first draft of the reading said a burst cost one load, but run 2 counted two (wording corrected).
 
