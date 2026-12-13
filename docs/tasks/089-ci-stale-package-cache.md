@@ -32,3 +32,11 @@ Local builds keep the default value `manual` (cached as before).
 
 Every run now re-downloads the package index (seconds). A newly published OS advisory can turn the gate red on any push, which is the
 gate working as intended rather than a regression.
+
+## Follow-up: the backend image never upgraded its packages (2026-12-13)
+
+`docker-build` failed on `advanced-v2` (run `49087964017`, `c573ae2`, docs only) and on PR #48 (run `49089658512`): 4 fixable HIGH
+findings for CVE-2026-136270 in the backend image's glibc packages (`2.43-2ubuntu2.7`, fixed in `2.43-2ubuntu2.8`). The refresh
+above only re-ran the layer; unlike the frontend (`apk upgrade`), `backend/Dockerfile` ran `apt-get install curl` and no upgrade, so
+the base image's packages stayed (the log shows `0 upgraded ... 36 not upgraded`). Fix: `apt-get upgrade -y` in the same layer.
+Not built locally; the PR's `docker-build` job is the verification.
