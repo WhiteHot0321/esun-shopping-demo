@@ -19,6 +19,10 @@ RUN apt-get update \
     && apt-get install -y --no-install-recommends curl \
     && rm -rf /var/lib/apt/lists/*
 
+# The base image ships a Go binary (Canonical Pebble, an ACME test server) at /usr/bin/pebble that the app never runs.
+# Its Go standard library carries HIGH CVEs fixed only in newer Go, so the scan fails on it (CI run 50789485410).
+RUN rm -f /usr/bin/pebble
+
 RUN groupadd --system spring && useradd --system --gid spring --no-create-home spring
 
 COPY --from=build /app/target/shopping-backend-1.0.0.jar app.jar
