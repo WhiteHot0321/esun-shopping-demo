@@ -33,6 +33,12 @@ First attempt pinned x/net v0.62.0 (the version named by 093). A rescan with tod
 version, CVE-2026-97044 and CVE-2026-97047 (both fixed in 0.64.0), so the pin was moved to the newest release, v0.65.0 (2026-12-09).
 `klauspost/compress` stays at v1.20.3 (fix is 1.20.2; v1.21.0 exists, not needed).
 
+Second failure (CI run 50630971487 on `3196eaa`, `docker-build`): the Go stdlib inside the binary was v1.27.3 (the toolchain of the floating
+`caddy:2.11.9-builder-alpine` tag on that runner), so six stdlib HIGH findings (CVE-2026-97044, -97047, -97048, -97049, -97050, -97053) were
+reported against `usr/bin/caddy`. The fix is in Go 1.27.5. The builder stage now sets `ENV GOTOOLCHAIN=go1.27.5`, so the result no longer depends
+on which builder image a runner pulls. Verified: `go version -m /usr/bin/caddy` reports go1.27.5; full image rebuilt and scanned with Trivy 0.74.0
+and an empty ignore file, exit 0 (`usr/bin/caddy` 0 findings).
+
 ## Engineering concept
 
 A dependency pin in a rebuilt binary is a decision with a shelf life too, just a different one from an exception: it stays correct only while

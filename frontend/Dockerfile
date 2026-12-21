@@ -19,7 +19,9 @@ RUN npm run build
 # on master only). Nothing else differs: same version, no extra modules.
 # Remove this stage and go back to `FROM caddy:2-alpine` once a Caddy release ships these fixes and the Trivy gate passes without it.
 FROM caddy:2.11.9-builder-alpine AS caddy-build
-RUN xcaddy build v2.11.9 \
+# Pin the Go toolchain: the builder tag floats, and a build on go1.27.3 links the stdlib CVEs fixed in 1.27.5 (CI run 50630971487).
+ENV GOTOOLCHAIN=go1.27.5
+RUN go version && xcaddy build v2.11.9 \
     --replace golang.org/x/net=golang.org/x/net@v0.65.0 \
     --replace github.com/klauspost/compress=github.com/klauspost/compress@v1.20.3 \
     --output /usr/bin/caddy
