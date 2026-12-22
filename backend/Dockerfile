@@ -19,8 +19,9 @@ RUN apt-get update \
     && apt-get install -y --no-install-recommends curl \
     && rm -rf /var/lib/apt/lists/*
 
-# The base image ships a Go binary (Canonical Pebble, an ACME test server) at /usr/bin/pebble that the app never runs.
-# Its Go standard library carries HIGH CVEs fixed only in newer Go, so the scan fails on it (CI run 50789485410).
+# The base image ships a Go binary (Canonical Pebble, docs/tasks/075) at /usr/bin/pebble that the app never runs: the
+# ENTRYPOINT below is java. Its Go standard library carries HIGH CVEs fixed only in newer Go, so the scan fails on it
+# (CI run 50789485410, docs/tasks/097).
 RUN rm -f /usr/bin/pebble
 
 RUN groupadd --system spring && useradd --system --gid spring --no-create-home spring
