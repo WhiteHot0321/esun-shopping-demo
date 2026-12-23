@@ -104,5 +104,6 @@
 | [092-timezone-taipei.md](092-timezone-taipei.md) | 092 — Taipei timezone for MySQL, JVM and JDBC (DB-default timestamps were 8 h early) |
 | [093-trivy-caddy-2026-12.md](093-trivy-caddy-2026-12.md) | 093 — Trivy exception CVE-2026-78661 (Caddy) renewed to 2026-12-28 (fix on Caddy master, not yet released) |
 | [094-closeout-prompts.md](094-closeout-prompts.md) | 094 收尾提示詞（Caddy 以外的剩餘項目，A/B/C 拆段） |
+| [095-phase4-5-ops-dashboard.md](095-phase4-5-ops-dashboard.md) | 095 — Phase 4.#5 M4 營運儀表板（管理端 API 與面板） |
 | [096-ops-dashboard-indexes.md](096-ops-dashboard-indexes.md) | 096 — Indexes for the ops dashboard queries, and the payment locking regression they would have caused |
 | [097-caddy-xcaddy-build.md](097-caddy-xcaddy-build.md) | 097 — Frontend image: Caddy rebuilt with xcaddy (patched x/net and klauspost/compress); Caddy Trivy exception removed |
