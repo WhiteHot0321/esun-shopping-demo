@@ -104,3 +104,4 @@
 | [092-timezone-taipei.md](092-timezone-taipei.md) | 092 — Taipei timezone for MySQL, JVM and JDBC (DB-default timestamps were 8 h early) |
 | [093-trivy-caddy-2026-12.md](093-trivy-caddy-2026-12.md) | 093 — Trivy exception CVE-2026-78661 (Caddy) renewed to 2026-12-28 (fix on Caddy master, not yet released) |
 | [094-closeout-prompts.md](094-closeout-prompts.md) | 094 收尾提示詞（Caddy 以外的剩餘項目，A/B/C 拆段） |
+| [097-caddy-xcaddy-build.md](097-caddy-xcaddy-build.md) | 097 — Frontend image: Caddy rebuilt with xcaddy (patched x/net and klauspost/compress); Caddy Trivy exception removed |
