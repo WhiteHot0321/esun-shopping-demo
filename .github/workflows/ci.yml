@@ -203,7 +203,8 @@ jobs:
         run: >
           trivy image --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1
           --ignorefile .trivyignore.yaml esun-shopping-backend:${{ github.sha }}
-      # The frontend image is what Caddy runs in production: same gate, base image caddy:2-alpine included.
+      # The frontend image is what Caddy runs in production: same gate, base image caddy:2.11.9-alpine and the
+      # xcaddy-built Caddy binary (docs/tasks/097) included.
       - name: Scan frontend image (blocking on fixable HIGH/CRITICAL)
         run: >
           trivy image --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1
