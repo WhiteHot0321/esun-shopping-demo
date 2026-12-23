@@ -7,6 +7,10 @@ Baseline: advanced-v2 @ becec89 (merge of PR #14)
 
 The owner chose to stop waiting for a Caddy release (this supersedes the 2026-12-13 decision below and the 2026-12-28 exception). `frontend/Dockerfile` builds Caddy v2.11.9 with `xcaddy`, replacing `golang.org/x/net` with v0.65.0 and `github.com/klauspost/compress` with v1.20.3, on a base now pinned to `caddy:2.11.9-alpine`; `.trivyignore.yaml` is `vulnerabilities: []`. Verified locally with Trivy 0.74.0 and CI's flags: the built image exits 0 with an empty ignore file and with the new file (Alpine 0, `usr/bin/caddy` 0); official `caddy:2.11.9-alpine` exits 1 (13 HIGH); x/net v0.62.0 (the version 093 named) was **not** enough, because two newer HIGH findings (CVE-2026-97044, -97047, fixed in 0.64.0) appeared, hence v0.65.0. Container smoke test passed (security headers, SPA fallback, gzip, `caddy validate`); `check-trivy-expiry.sh` exit 0 and `trivy-expiry.test.sh` 29/29. CI needed two more fixes before it went green: the builder stage pins `GOTOOLCHAIN=go1.27.5` (the floating builder tag linked Go stdlib 1.27.3, six HIGH findings), and `backend/Dockerfile` deletes `/usr/bin/pebble` (Canonical Pebble from the `eclipse-temurin:17-jre` base, never run by the app, same stdlib findings; the owner chose deletion over an exception). On `4fff6e2` every required job passed and `advanced-v2` is green again. Why the base image shipped pebble again is not established. **Not verified:** HTTP/3, a real ACME certificate, a live backend behind the proxy. Exit: when a Caddy release ships x/net >= 0.64.0 and klauspost/compress >= 1.20.2, drop the build stage. Evidence: `docs/tasks/097-caddy-xcaddy-build.md`.
 
+## Phase 4.#5 M4 ops dashboard (task 095) — 2026-12-13 (branch `feature/phase4-5-ops-dashboard-v2`, PR open, not merged; Low)
+
+`GET /api/admin/dashboard` (ADMIN only) and `OpsDashboardPanel`. It had already been written once on `feature/phase4-5-ops-dashboard` (2026-10-23, never merged); that code was ported and adapted to task 092 (Taipei wall-clock storage), and the old branch is left untouched with its unrelated commits. Full `mvn -B clean test` 449 / 0 failures / 1 skipped with JaCoCo met (before the last two query changes; the dashboard tests are 24/24 after them), Vitest 113/113, browser walkthrough matched the database. Codex review PASS on the third round. **Owner decision open:** three order/payment queries still scan their tables; indexes need a migration. Details: `docs/tasks/095-phase4-5-ops-dashboard.md`.
+
 ## CI red on `advanced-v2`: frontend image, waiting for Caddy — 2026-12-13 (superseded by task 097 above, merged 2026-12-21)
 
 Run `49090807630` (`5e74711`, after PR #49): the backend glibc findings are gone, but `docker-build` fails on the frontend image, CVE-2026-116591 (HIGH) in `github.com/klauspost/compress` v1.20.1 inside `usr/bin/caddy`, fixed in 1.20.2. Caddy v2.11.9 is still the newest release; its `master` already uses 1.20.3. **Owner decision: wait for a new Caddy release; no Trivy exception added.** Until then `advanced-v2` and PRs based on it stay red at `docker-build`, `publish-image` is skipped, and PR #48 waits. The separate Caddy exception CVE-2026-78661 expires 2026-12-28; the same new release may resolve both.
@@ -15,9 +19,17 @@ Run `49090807630` (`5e74711`, after PR #49): the backend glibc findings are gone
 
 Adds `shop_order(pay_status, order_status)` and `payment(status, updated_at)` via `DB/18_ops_dashboard_indexes.sql` and Flyway `V4` (V1 baseline untouched). The three dashboard counts that scanned their tables (12-15 ms on 100k orders / 90k payments) now use the indexes. The indexes alone would have caused a regression: MySQL moved order-scoped `UPDATE payment` statements onto the status index and gap-locked it, and two orders retrying payment deadlocked (`ERROR 1213`, reproduced); those three statements are now hinted to `idx_payment_order`, with a regression test. Full `mvn -B clean test` 428 / 0 failures / 1 skipped, JaCoCo met; Codex read-only review PASS. **Existing dev databases must run `18_ops_dashboard_indexes.sql` once by hand.** Details: `docs/tasks/096-ops-dashboard-indexes.md`.
 
+## Support prompt: no unstated advice (task 094 #2) — 2026-12-13 (branch `claude/support-prompt-no-unstated-advice`, PR open, not merged)
+
+Three prompt rules added. Same-request replay on real `qwen3:8b`: order answers asked for payment data 4/20 before and 0/20 after, and pushed payment or cancellation warnings 16/20 before and 0/20 after. A first version pointed the member gift question to the product list only 2/10; a follow-up sentence restored it to 20/20 with payment requests still 0/20. Full `mvn -B clean test` on the first version: 427 tests / 0 failures / 1 skipped, JaCoCo met; the follow-up ran the two unit classes locally and relies on PR CI for the rest. Independent check (094 2C, 2026-12-13): **PASS**, no P1/P2; four P3 notes in task 090. PR #48 is not merged. Details: task 090, "Prompt follow-up: unstated advice and silent data".
+
 ## Closeout prompts (task 094) — 2026-12-13
 
 Every remaining item except the Caddy exception is now a ready-to-run prompt in `docs/tasks/094-closeout-prompts.md`, split into A (read-only) / B (implement) / C (verify): state-file sync, support prompt follow-ups from 090, Phase 4.#5 M4 ops dashboard (refreshed from 073; its task file is now 095 because 075 is taken), #20 cache review and load check, #22 ECPay stage payment (owner pays), #18 B3 / #21 (need a VM). None of them has been started. Caddy (CVE-2026-78661, expires 2026-12-28): re-checked 2026-12-13, still no v2.11.10 release; owner chose not to renew yet.
+
+## Recommendation cache review and load check (task 094 #4) — 2026-12-13 (branch `claude/rec-cache-review-followup`, PR open, not merged)
+
+The Codex review of `PublicRecommendationCache` found two P2 (eviction of an entry being reloaded; non-atomic size cap). Both are fixed with red-first tests, which also closes the orphaned-entry gap from 081. Full `mvn -B clean test` 430 / 0 failures / 1 skipped, JaCoCo met. Re-measured with `app_load.py` (two runs): repeats of a hot key p50 about 380 ms → 1.8 ms with the 30 s cache; misses unchanged. Rate limiting stays deferred. Details: `docs/tasks/071`, "Review and load check".
 
 ## Taipei timezone for MySQL, JVM and JDBC (task 092) — 2026-12-06, branch `claude/tz-taipei-mysql-jvm` (**Medium; owner decision "option A"; merged as PR #42, `afeb67b`, 2026-12-06**)
 
@@ -125,12 +137,14 @@ The only unreconciled gap in #2 (order-history overlap with #11 was otherwise co
 
 ## Phase 3.3 deferred items — owner decision 2026-10-17
 
+**2026-12-13:** the owner decided not to start item 6 of task 094 for now (#18 B3 deployment on a real host and #21 host operations).
+
 The owner chose to defer the items below; Phase 3.3 is **closed with these deferred, not fully complete**. Nothing here was verified or implemented.
 
 - **#22:** real ECPay stage payment with an inbound callback recorded (needs stage values in `.env.prod`, currently `PAYMENT_PROVIDER=none`, and the owner completing the payment). The callback route fix is in `0b20f47`; `EcpayPaymentIntegrationTest` 10/10.
 - **#18 B3:** Actions deploy job and Environment approval (no remote host). Local equivalent: `scripts/deploy-tunnel.sh` (`6931ec7`).
 - **#21:** host firewall, SSH policy, TLS renewal, off-host backup and recovery from it (needs a VM and an off-host target).
-- **#20:** public recommendation-endpoint mitigation (~0.5 s DB CPU per call). The short-TTL cache is implemented (071, 2026-10-17). Still not done: load measurement and independent review; rate limiting needs a Caddy-level limit and stays deferred.
+- **#20:** public recommendation-endpoint mitigation (~0.5 s DB CPU per call). The short-TTL cache is implemented (071, 2026-10-17); load measured (081, again in 071 on 2026-12-13) and reviewed by Codex on 2026-12-13 (fixes in the 094 #4 PR, not merged). Still not done: rate limiting, which needs a Caddy-level limit and stays deferred.
 
 ## Phase 3.3 #18 B3 local deploy script — 2026-10-17
 
