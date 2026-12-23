@@ -20,4 +20,6 @@
 # 2026-12-20 (docs/tasks/097): the Caddy entry (CVE-2026-78661, renewed in 087 and 093) is removed. frontend/Dockerfile now builds
 # Caddy v2.11.9 with xcaddy and replaces golang.org/x/net with v0.65.0 and github.com/klauspost/compress with v1.20.3, because no
 # Caddy release carries the fixes yet. With pinned Trivy v0.74.0 both images pass with an EMPTY ignore file.
+# 2026-12-21 (docs/tasks/097): the 2026-11-16 note above about usr/bin/pebble no longer holds: eclipse-temurin:17-jre shipped it again with
+# Go stdlib findings (fixed in Go 1.27.5). The backend image is not given an exception; backend/Dockerfile deletes the unused binary instead.
 vulnerabilities: []

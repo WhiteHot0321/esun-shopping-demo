@@ -3,7 +3,7 @@
 Date: 2026-12-20 (Asia/Taipei). Executor: Claude Code, single agent, risk Small (one Dockerfile stage plus an ignore-file cleanup).
 Branch: `chore/frontend-xcaddy-build` (from `origin/advanced-v2` `ac11e00`). Supersedes the open parts of 087 and 093 (the Caddy exception) and
 the "wait for a new Caddy release" decision recorded in `docs/project-state.md` on 2026-12-13. The owner chose option B of 093 ("自己用 xcaddy 編譯
-Caddy"). Merge is the owner's.
+Caddy"). Merged as PR #53 (merge commit `ea25a27`, 2026-12-21), approved by the owner once CI was green.
 
 ## Task
 
@@ -39,6 +39,18 @@ reported against `usr/bin/caddy`. The fix is in Go 1.27.5. The builder stage now
 on which builder image a runner pulls. Verified: `go version -m /usr/bin/caddy` reports go1.27.5; full image rebuilt and scanned with Trivy 0.74.0
 and an empty ignore file, exit 0 (`usr/bin/caddy` 0 findings).
 
+Third failure (CI run 50789485410 on `821baba`, `docker-build`, step "Scan backend image"): the frontend scan now passed, but `usr/bin/pebble` in
+the **backend** image reported the same six Go stdlib HIGH findings. That binary comes from the base image `eclipse-temurin:17-jre`, not from this
+repo, so it was not caused by this branch; any branch built on that base today would fail the same way. It is Canonical Pebble (a service-manager
+client, see 075), not a dpkg package, and the backend's `ENTRYPOINT` is `sh -c exec java ... -jar app.jar`, so nothing in the container runs it.
+The owner chose to delete it rather than add an exception: `backend/Dockerfile`'s final stage now has `RUN rm -f /usr/bin/pebble` (`4fff6e2`).
+Verified: `docker build --pull` of the backend image, `/usr/bin/pebble` absent in the image, and Trivy 0.74.0 with an empty ignore file exits 0
+(ubuntu 26.04: 0, `app/app.jar`: 0).
+
+Correction: the commit message of `4fff6e2` and the first version of the Dockerfile comment described pebble as an "ACME test server". That was
+wrong (it is Canonical Pebble, as 075 recorded); the removal decision does not depend on it, because the binary is unused either way. The Dockerfile
+comment is corrected in the same change as this note.
+
 ## Engineering concept
 
 A dependency pin in a rebuilt binary is a decision with a shelf life too, just a different one from an exception: it stays correct only while
@@ -63,11 +75,20 @@ All local, on Windows with Docker Desktop 29.8.0, Trivy `aquasec/trivy:0.74.0` (
 | `bash scripts/check-trivy-expiry.sh .trivyignore.yaml 14` | exit 0, "no exceptions" |
 | `bash scripts/test/trivy-expiry.test.sh` | 29 passed, 0 failed |
 
-**Not verified:** CI has not run (the `docker-build` and `publish-image` jobs are the real proof on a clean runner; Go modules are downloaded at
-build time there). The backend image and the repo-wide `trivy fs` were not re-scanned (neither changed). Frontend Vitest and the Vite build were not
-re-run (no frontend source change; the image build ran `npm ci` and `npm run build`). HTTP/3 (UDP 443), a real ACME certificate, and the proxy to a
-live backend were not exercised; only the local self-signed path was. The build-time `xcaddy` fetch depends on the Go module proxy being reachable.
-Trivy 0.77.0 exists; CI pins 0.74.0 and this was checked with 0.74.0 only.
+**CI:** the first two pushes failed `docker-build` (see "Second failure" and "Third failure" above). On `4fff6e2`, run 50818945382, every required job
+passed (`backend-test`, `config-validate`, `deploy-script-test`, `docker-build`, `frontend-build`, `supply-chain-gate`; `deploy` and `publish-image` are
+skipped on a PR by design). After the merge, `advanced-v2` run 50821033630 on `ea25a27` completed with success. The backend image was re-scanned
+once, for the pebble fix (table row below); the repo-wide `trivy fs` was not re-run locally (CI's `supply-chain-gate` covers it).
+
+| Check | Result |
+|---|---|
+| Backend image after `rm -f /usr/bin/pebble`, empty ignore file, Trivy 0.74.0 | exit **0**: ubuntu 26.04 0 findings, `app/app.jar` 0 findings; `/usr/bin/pebble` absent in the image |
+
+**Not verified:** Frontend Vitest and the Vite build were not re-run locally (no frontend source change; the image build ran `npm ci` and
+`npm run build`). HTTP/3 (UDP 443), a real ACME certificate, and the proxy to a live backend were not exercised; only the local self-signed path was.
+The build-time `xcaddy` fetch depends on the Go module proxy being reachable. Trivy 0.77.0 exists; CI pins 0.74.0 and this was checked with 0.74.0
+only. Why the base image shipped pebble again after the 2026-11-12 rebuild removed it from the report is not established. If a later base rebuild
+brings it back with other findings, the `rm` still applies; if the base stops shipping it, the line is harmless and can be dropped.
 
 ## Trade-offs
 
