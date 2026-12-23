@@ -28,6 +28,8 @@ public class PublicRecommendationCache {
     private static final class Entry {
         volatile List<RecommendationItem> value;
         volatile long expiresAtNanos;
+        /** Callers currently loading or waiting on this entry; guarded by {@code entries}. It is not evicted while > 0. */
+        int users;
     }
 
     private final RecommendationService service;
@@ -56,27 +58,54 @@ public class PublicRecommendationCache {
         Entry entry = entries.get(key);
         if (entry != null && fresh(entry)) return entry.value;
 
-        if (entry == null) {
-            if (entries.size() >= MAX_ENTRIES) evictExpired();
-            if (entries.size() >= MAX_ENTRIES) return service.forProduct(productId, limit);
-            entry = entries.computeIfAbsent(key, k -> new Entry());
-        }
-        synchronized (entry) {
-            if (fresh(entry)) return entry.value;
-            try {
+        entry = acquire(key);
+        if (entry == null) return service.forProduct(productId, limit); // map full of live entries
+        try {
+            synchronized (entry) {
+                if (fresh(entry)) return entry.value;
                 List<RecommendationItem> loaded = List.copyOf(service.forProduct(productId, limit));
                 entry.value = loaded;
                 entry.expiresAtNanos = clock.getAsLong() + ttlNanos;
                 return loaded;
-            } catch (RuntimeException ex) {
-                if (entry.value == null) entries.remove(key, entry);
-                throw ex;
             }
+        } finally {
+            release(key, entry);
         }
     }
 
+    /**
+     * Finds or inserts the entry for a key that has no fresh value, and marks it in use. The lock covers only map
+     * bookkeeping (never a load), which makes the size cap exact and keeps eviction away from entries being loaded.
+     */
+    private Entry acquire(Key key) {
+        synchronized (entries) {
+            Entry entry = entries.get(key);
+            if (entry == null) {
+                if (entries.size() >= MAX_ENTRIES) evictExpired();
+                if (entries.size() >= MAX_ENTRIES) return null;
+                entry = new Entry();
+                entries.put(key, entry);
+            }
+            entry.users++;
+            return entry;
+        }
+    }
+
+    /** An entry whose loads all failed is dropped by its last user, so failures are never cached. */
+    private void release(Key key, Entry entry) {
+        synchronized (entries) {
+            if (--entry.users == 0 && entry.value == null) entries.remove(key, entry);
+        }
+    }
+
+    int size() {
+        return entries.size();
+    }
+
     public void clear() {
-        entries.clear();
+        synchronized (entries) {
+            entries.clear();
+        }
     }
 
     private boolean fresh(Entry entry) {
@@ -84,6 +113,6 @@ public class PublicRecommendationCache {
     }
 
     private void evictExpired() {
-        entries.entrySet().removeIf(e -> e.getValue().value != null && !fresh(e.getValue()));
+        entries.entrySet().removeIf(e -> e.getValue().users == 0 && !fresh(e.getValue()));
     }
 }
