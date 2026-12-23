@@ -50,6 +50,7 @@ class PaymentIntegrationTest extends AbstractMySqlIntegrationTest {
     @Autowired javax.sql.DataSource dataSource;
     @Autowired MeterRegistry meterRegistry;
     @Autowired TransactionTemplate transactionTemplate;
+    @Autowired com.esun.shop.repository.PaymentRepository paymentRepository;
 
     // ---- the vulnerability this feature closes ----
 
@@ -497,6 +498,61 @@ class PaymentIntegrationTest extends AbstractMySqlIntegrationTest {
             org.springframework.jdbc.datasource.init.ScriptUtils.executeSqlScript(dataSource.getConnection(),
                     new org.springframework.core.io.FileSystemResource("DB/13_payment.sql"));
             assertThat(paymentStatus(tradeNo)).as("run %d", run + 1).isEqualTo("INITIATED");
+        }
+    }
+
+    // ---- locking scope ----
+
+    /**
+     * The status updates of one order must not lock a range of idx_payment_status_updated: that would block every
+     * other order from opening an attempt and deadlock two concurrent retries (docs/tasks/096). The order is given many
+     * attempts so that, left alone, the optimizer prefers the status index over idx_payment_order.
+     */
+    @Test
+    void closingARetriedOrdersAttemptsDoesNotBlockAnotherOrdersNewAttempt() throws Exception {
+        List<java.util.function.Consumer<String>> updates = List.of(
+                orderId -> paymentRepository.closeOpenAttempts(orderId, "SUPERSEDED_BY_RETRY"),
+                paymentRepository::settleOnCancel);
+        for (java.util.function.Consumer<String> update : updates) {
+            String tag = tag();
+            // A < M < Z in idx_payment_order, so the locks on A's range never reach Z's.
+            String retried = "LK-A-" + tag;
+            String between = "LK-M-" + tag;
+            String other = "LK-Z-" + tag;
+            for (String orderId : List.of(retried, between, other)) {
+                jdbc.update("INSERT INTO shop_order(order_id, member_id, price) VALUES (?, 'lock@example.com', 100)",
+                        orderId);
+            }
+            jdbc.batchUpdate("INSERT INTO payment(order_id, merchant_trade_no, provider, amount, status) "
+                            + "VALUES (?, ?, 'sandbox', 100, 'FAILED')",
+                    java.util.stream.IntStream.range(0, 300)
+                            .mapToObj(i -> new Object[] {retried, "LKA" + tag + "-" + i}).toList());
+            jdbc.update("INSERT INTO payment(order_id, merchant_trade_no, provider, amount, status) "
+                    + "VALUES (?, ?, 'sandbox', 100, 'FAILED')", between, "LKM" + tag);
+            jdbc.queryForList("ANALYZE TABLE payment");
+
+            transactionTemplate.executeWithoutResult(tx -> {
+                update.accept(retried);
+                insertAttemptOnAnotherConnection(other, "LKZ" + tag);
+            });
+            assertThat(paymentCount(other)).isEqualTo(1);
+            jdbc.update("UPDATE payment SET status = 'FAILED' WHERE order_id = ?", other);
+        }
+    }
+
+    private void insertAttemptOnAnotherConnection(String orderId, String tradeNo) {
+        // Straight from the DataSource, so it does not join the caller's transaction.
+        try (java.sql.Connection connection = dataSource.getConnection();
+                java.sql.Statement statement = connection.createStatement()) {
+            statement.execute("SET SESSION innodb_lock_wait_timeout = 3");
+            try {
+                statement.executeUpdate("INSERT INTO payment(order_id, merchant_trade_no, provider, amount, status) "
+                        + "VALUES ('" + orderId + "', '" + tradeNo + "', 'sandbox', 100, 'INITIATED')");
+            } finally {
+                statement.execute("SET SESSION innodb_lock_wait_timeout = DEFAULT");
+            }
+        } catch (java.sql.SQLException exception) {
+            throw new AssertionError("another order could not open a payment attempt", exception);
         }
     }
 

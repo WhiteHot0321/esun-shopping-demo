@@ -45,7 +45,7 @@ class FlywayAutoConfigurationWiringIntegrationTest {
     void bootAutoConfigurationCreatesFlywayAndAppliesEveryMigrationToAnEmptySchema() {
         assertThat(context.getBeansOfType(Flyway.class)).hasSize(1);
         assertThat(jdbc.queryForList("SELECT version FROM flyway_schema_history WHERE success = 1 AND type = 'SQL' ORDER BY installed_rank",
-                String.class)).containsExactly("1", "2", "3");
+                String.class)).containsExactly("1", "2", "3", "4");
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM information_schema.routines WHERE routine_schema = DATABASE() "
                 + "AND routine_type = 'PROCEDURE' AND routine_name IN ('sp_add_product', 'sp_get_available_products', 'sp_decrease_stock')",
                 Integer.class)).isEqualTo(3);
@@ -82,7 +82,7 @@ class FlywayAutoConfigurationAdoptionWiringIntegrationTest {
     void legacySchemaIsBaselinedThroughTheSpringStrategyBeanAndThenMigratedToLatest() {
         List<Map<String, Object>> history = jdbc.queryForList(
                 "SELECT version, type, success FROM flyway_schema_history ORDER BY installed_rank");
-        assertThat(history).extracting(row -> row.get("version") + ":" + row.get("type")).containsExactly("1:BASELINE", "2:SQL", "3:SQL");
+        assertThat(history).extracting(row -> row.get("version") + ":" + row.get("type")).containsExactly("1:BASELINE", "2:SQL", "3:SQL", "4:SQL");
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM flyway_schema_history WHERE success = 0", Integer.class)).isZero();
         assertThat(jdbc.queryForObject("SELECT quantity FROM product WHERE product_id = 'P001'", Integer.class)).isEqualTo(5);
         assertThat(WiringFixtures.ragPolicyColumns(jdbc)).isEqualTo(2);
