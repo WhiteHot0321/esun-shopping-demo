@@ -53,12 +53,11 @@ public class AuthController {
         return ApiResponse.ok(null);
     }
 
-    @Operation(summary = "變更目前登入會員的密碼")
+    @Operation(summary = "變更目前登入會員的密碼；舊 JWT 全部失效，回傳新的 JWT")
     @PostMapping("/change-password")
-    public ApiResponse<Void> changePassword(@Valid @RequestBody ChangePasswordRequest request,
+    public ApiResponse<AuthResponse> changePassword(@Valid @RequestBody ChangePasswordRequest request,
             HttpServletRequest httpRequest) {
         String email = (String) httpRequest.getAttribute("authenticatedEmail");
-        authService.changePassword(email, request);
-        return ApiResponse.ok(null);
+        return ApiResponse.ok(authService.changePassword(email, request));
     }
 }

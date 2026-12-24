@@ -46,10 +46,12 @@
 import { computed, reactive, ref } from 'vue'
 import api from '../api'
 import { useToast } from '../composables/toast'
+import { useAuthStore } from '../stores/auth'
 import { errorText } from '../format'
 
 const emit = defineEmits(['close'])
 const toast = useToast()
+const auth = useAuthStore()
 const busy = ref(false)
 const form = reactive({ currentPassword: '', newPassword: '', confirmPassword: '' })
 const touched = reactive({ currentPassword: false, newPassword: false, confirmPassword: false })
@@ -79,8 +81,10 @@ const submit = async () => {
   }
   busy.value = true
   try {
-    await api.post('/auth/change-password', { currentPassword: form.currentPassword, newPassword: form.newPassword })
-    toast.success('密碼已更新')
+    const { data } = await api.post('/auth/change-password', { currentPassword: form.currentPassword, newPassword: form.newPassword })
+    // The change revoked every earlier token, including the one this session was using.
+    auth.setSession(data.data.token, data.data.email, data.data.role)
+    toast.success('密碼已更新，其他裝置需要重新登入')
     emit('close')
   } catch (error) {
     toast.error(errorText(error, '修改密碼失敗，請稍後再試'))

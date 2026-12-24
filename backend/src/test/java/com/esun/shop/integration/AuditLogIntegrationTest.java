@@ -244,6 +244,7 @@ class AuditLogIntegrationTest extends AbstractMySqlIntegrationTest {
         assertThat(json(rows.get(1).get("after_state")).path("status").asText()).isEqualTo("CANCELLED");
 
         // Review moderation: a buyer who bought the product reviews it, the seller hides then restores it.
+        jdbc.update("UPDATE shop_order SET pay_status = 1 WHERE order_id = ?", placeOrder(buyer, id, 1));
         String review = mvc.perform(post("/api/products/{id}/reviews", id).header("Authorization", bearer(buyer))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(mapper.writeValueAsString(Map.of("rating", 4, "content", "不錯的商品"))))

@@ -36,12 +36,18 @@ public class ProductReviewRepository {
         this.jdbcTemplate = jdbcTemplate;
     }
 
+    /**
+     * A purchase counts once it is paid for or delivered, and never when the order was cancelled: placing an order
+     * costs nothing, so an unpaid or cancelled one must not unlock a review.
+     */
     public boolean hasPurchased(Long memberId, String productId) {
         Integer count = jdbcTemplate.queryForObject("""
                 SELECT COUNT(*) FROM shop_order o
                 JOIN order_detail d ON d.order_id = o.order_id
                 JOIN member m ON m.email = o.member_id
                 WHERE m.id = ? AND d.product_id = ?
+                  AND o.order_status <> 'CANCELLED'
+                  AND (o.pay_status <> 0 OR o.order_status = 'DELIVERED')
                 """, Integer.class, memberId, productId);
         return count != null && count > 0;
     }

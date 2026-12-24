@@ -20,7 +20,11 @@ api.interceptors.request.use((config) => {
 api.interceptors.response.use(
   (response) => response,
   (error) => {
-    if (error.response?.status === 401) {
+    // Changing the password replaces the token. A request sent with the previous one can be rejected after that,
+    // and must not end the session that holds the newer token.
+    const token = localStorage.getItem('accessToken')
+    const replaced = token && error.config?.headers?.Authorization !== `Bearer ${token}`
+    if (error.response?.status === 401 && !replaced) {
       localStorage.removeItem('accessToken')
       localStorage.removeItem('authenticatedEmail')
       localStorage.removeItem('authenticatedRole')

@@ -63,8 +63,10 @@ public class MemberRepository {
         return member;
     }
 
-    public void updatePasswordHash(Long memberId, String passwordHash) {
-        jdbcTemplate.update("UPDATE member SET password_hash = ? WHERE id = ?", passwordHash, memberId);
+    /** Bumps {@code token_version} too, so every JWT issued before the password change stops working at once. */
+    public void updatePasswordAndBumpVersion(Long memberId, String passwordHash) {
+        jdbcTemplate.update("UPDATE member SET password_hash = ?, token_version = token_version + 1 WHERE id = ?",
+                passwordHash, memberId);
     }
 
     public Profile findProfileByEmail(String email) {

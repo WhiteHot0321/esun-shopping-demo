@@ -109,11 +109,19 @@ public class AuthService {
             throw new BusinessException("重設連結無效或已過期", HttpStatus.BAD_REQUEST);
         }
 
-        memberRepository.updatePasswordHash(resetToken.getMemberId(), passwordEncoder.encode(request.getNewPassword()));
+        memberRepository.updatePasswordAndBumpVersion(resetToken.getMemberId(),
+                passwordEncoder.encode(request.getNewPassword()));
     }
 
-    public void changePassword(String email, ChangePasswordRequest request) {
-        Member member = email == null ? null : memberRepository.findByEmail(email);
+    /**
+     * Changes the password and revokes every earlier JWT, then returns a new one so the session that made the change
+     * stays signed in. The row lock makes the current-password check and the version in the new token see the same
+     * state that is updated, even when two changes (or a change and a reset) run at once.
+     */
+    @Transactional
+    public AuthResponse changePassword(String email, ChangePasswordRequest request) {
+        Member found = email == null ? null : memberRepository.findByEmail(email);
+        Member member = found == null ? null : memberRepository.findByIdForUpdate(found.getId());
         if (member == null || !passwordEncoder.matches(request.getCurrentPassword(), member.getPasswordHash())) {
             // 400, not 401: the caller's JWT is still valid (JwtAuthFilter already accepted it) -
             // this rejects the *current password field's value*, a request-validation failure, not
@@ -121,7 +129,9 @@ public class AuthService {
             // so reusing that status here would wrongly end the caller's session over a typo.
             throw new BusinessException("目前密碼錯誤", HttpStatus.BAD_REQUEST);
         }
-        memberRepository.updatePasswordHash(member.getId(), passwordEncoder.encode(request.getNewPassword()));
+        memberRepository.updatePasswordAndBumpVersion(member.getId(), passwordEncoder.encode(request.getNewPassword()));
+        String token = jwtService.generateToken(member.getEmail(), member.getRole(), member.getTokenVersion() + 1);
+        return new AuthResponse(token, member.getEmail(), member.getRole());
     }
 
     /** 256-bit random token, hex-encoded so it's URL-safe as a query-string value. */

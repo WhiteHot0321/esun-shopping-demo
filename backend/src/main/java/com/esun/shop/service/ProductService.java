@@ -79,7 +79,8 @@ public class ProductService {
 
         Product product = new Product();
         product.setProductId(productId);
-        product.setProductName(escapeHtml(request.getProductName().trim()));
+        // Stored exactly as typed: escaping belongs to the output side (Vue interpolation / JSON), not the database.
+        product.setProductName(request.getProductName().trim());
         product.setPrice(request.getPrice());
         product.setQuantity(request.getQuantity());
         product.setCreatorId(creatorId);
@@ -136,7 +137,7 @@ public class ProductService {
             // 先鎖列再讀 before，稽核記錄的「更新前」才不會被並發更新蓋掉。
             Map<String, Object> before = snapshot(productRepository.lockIncludingDeletedById(productId));
             if (productRepository.updateOwnedProduct(productId, creatorId,
-                    escapeHtml(request.getProductName().trim()), request.getPrice()) != 1) {
+                    request.getProductName().trim(), request.getPrice()) != 1) {
                 throw new BusinessException("商品狀態已變更，請重新整理", HttpStatus.CONFLICT);
             }
             auditLogService.record(creatorId, null, AuditAction.PRODUCT_UPDATE, productId, before,
@@ -284,12 +285,5 @@ public class ProductService {
         if (creatorId == null || creatorId.isBlank()) {
             throw new BusinessException("缺少登入憑證", HttpStatus.UNAUTHORIZED);
         }
-    }
-
-    private String escapeHtml(String input) {
-        return input.replace("<", "&lt;")
-                .replace(">", "&gt;")
-                .replace("\"", "&quot;")
-                .replace("'", "&#39;");
     }
 }

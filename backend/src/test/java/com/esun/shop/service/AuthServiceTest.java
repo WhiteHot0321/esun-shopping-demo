@@ -212,7 +212,7 @@ class AuthServiceTest {
         authService.resetPassword(request);
 
         ArgumentCaptor<String> hashCaptor = ArgumentCaptor.forClass(String.class);
-        verify(memberRepository).updatePasswordHash(eq(1L), hashCaptor.capture());
+        verify(memberRepository).updatePasswordAndBumpVersion(eq(1L), hashCaptor.capture());
         assertThat(BCrypt.checkpw("new-password123", hashCaptor.getValue())).isTrue();
         verify(passwordResetTokenRepository).markUsedIfUnusedAndUnexpired(9L);
     }
@@ -228,7 +228,7 @@ class AuthServiceTest {
                 .isInstanceOf(BusinessException.class)
                 .satisfies(ex -> assertThat(((BusinessException) ex).getStatus()).isEqualTo(HttpStatus.BAD_REQUEST));
 
-        verify(memberRepository, never()).updatePasswordHash(anyLong(), anyString());
+        verify(memberRepository, never()).updatePasswordAndBumpVersion(anyLong(), anyString());
     }
 
     @Test
@@ -247,11 +247,11 @@ class AuthServiceTest {
                 .isInstanceOf(BusinessException.class)
                 .satisfies(ex -> assertThat(((BusinessException) ex).getStatus()).isEqualTo(HttpStatus.BAD_REQUEST));
 
-        verify(memberRepository, never()).updatePasswordHash(anyLong(), anyString());
+        verify(memberRepository, never()).updatePasswordAndBumpVersion(anyLong(), anyString());
     }
 
     @Test
-    void changePassword_correctCurrentPassword_updatesHash() {
+    void changePassword_correctCurrentPassword_updatesHashAndReturnsTokenOfTheNewVersion() {
         ChangePasswordRequest request = new ChangePasswordRequest();
         request.setCurrentPassword("correct-pw");
         request.setNewPassword("brand-new-pw");
@@ -259,13 +259,19 @@ class AuthServiceTest {
         Member member = new Member();
         member.setId(1L);
         member.setEmail("user@example.com");
+        member.setRole(Member.Role.BUYER);
+        member.setTokenVersion(4);
         member.setPasswordHash(BCrypt.hashpw("correct-pw", BCrypt.gensalt()));
         when(memberRepository.findByEmail("user@example.com")).thenReturn(member);
 
-        authService.changePassword("user@example.com", request);
+        when(memberRepository.findByIdForUpdate(1L)).thenReturn(member);
+        when(jwtService.generateToken("user@example.com", Member.Role.BUYER, 5)).thenReturn("fresh-token");
 
+        AuthResponse response = authService.changePassword("user@example.com", request);
+
+        assertThat(response.getToken()).isEqualTo("fresh-token");
         ArgumentCaptor<String> hashCaptor = ArgumentCaptor.forClass(String.class);
-        verify(memberRepository).updatePasswordHash(eq(1L), hashCaptor.capture());
+        verify(memberRepository).updatePasswordAndBumpVersion(eq(1L), hashCaptor.capture());
         assertThat(BCrypt.checkpw("brand-new-pw", hashCaptor.getValue())).isTrue();
     }
 
@@ -281,6 +287,8 @@ class AuthServiceTest {
         member.setPasswordHash(BCrypt.hashpw("correct-pw", BCrypt.gensalt()));
         when(memberRepository.findByEmail("user@example.com")).thenReturn(member);
 
+        when(memberRepository.findByIdForUpdate(1L)).thenReturn(member);
+
         // 400, not 401 - the JWT is still valid; only the submitted current-password field is
         // wrong. A 401 here would trip api.js's global "session expired" interceptor and force
         // logout the caller over a mistyped password instead of showing a field error.
@@ -288,6 +296,6 @@ class AuthServiceTest {
                 .isInstanceOf(BusinessException.class)
                 .satisfies(ex -> assertThat(((BusinessException) ex).getStatus()).isEqualTo(HttpStatus.BAD_REQUEST));
 
-        verify(memberRepository, never()).updatePasswordHash(anyLong(), anyString());
+        verify(memberRepository, never()).updatePasswordAndBumpVersion(anyLong(), anyString());
     }
 }
