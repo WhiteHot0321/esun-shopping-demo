@@ -61,15 +61,18 @@ const cartClearing = ref(false)
 const cartItemIds = reactive({})
 const cartSyncs = new Map()
 let cartMutationVersion = 0
+// Set when a guest signs in; consumed by the next successful server cart load.
+let guestMergePending = false
 
-const cartStorageKey = () => `esunShop.cart.v1:${encodeURIComponent((auth.email || 'guest').trim().toLowerCase())}`
+const GUEST = 'guest'
+const cartStorageKey = (owner = auth.email || GUEST) => `esunShop.cart.v1:${encodeURIComponent(owner.trim().toLowerCase())}`
 
-const readStoredCart = () => {
+const readStoredCart = (key = cartStorageKey()) => {
   try {
-    const stored = JSON.parse(localStorage.getItem(cartStorageKey()) || '{}')
+    const stored = JSON.parse(localStorage.getItem(key) || '{}')
     return stored && typeof stored === 'object' && !Array.isArray(stored) ? stored : {}
   } catch {
-    localStorage.removeItem(cartStorageKey())
+    localStorage.removeItem(key)
     return {}
   }
 }
@@ -91,6 +94,7 @@ const restoreCart = () => {
 watch(() => auth.email, (next, previous) => {
   if (!form.memberId || form.memberId === previous) form.memberId = next
   serverCartReady.value = false
+  guestMergePending = Boolean(next && !previous)
   if (products.value.length) {
     restoreCart()
     if (auth.isAuthenticated) loadServerCart()
@@ -132,7 +136,7 @@ const syncCartItem = (productId, quantity) => {
       cartItemIds[productId] = data.data.id
     }
   })
-  const tracked = task.catch((error) => {
+  const tracked = task.then(() => ({ saved: true }), (error) => {
     toast.error(errorText(error, '購物車同步失敗，已重新載入伺服器資料'))
     serverCartReady.value = false
     return { reload: true }
@@ -142,6 +146,37 @@ const syncCartItem = (productId, quantity) => {
     if (cartSyncs.get(productId) === tracked) cartSyncs.delete(productId)
     if (result?.reload) loadServerCart()
   })
+  return tracked
+}
+
+const forgetGuestItem = (productId) => {
+  const key = cartStorageKey(GUEST)
+  const stored = readStoredCart(key)
+  delete stored[productId]
+  localStorage.setItem(key, JSON.stringify(stored))
+}
+
+// Adds what the visitor picked before signing in to the member's cart. A line leaves the guest cart only once the
+// server has it, so a failed write does not lose it and a later sign-in does not add it twice.
+const mergeGuestCart = () => {
+  const guest = readStoredCart(cartStorageKey(GUEST))
+  const merged = []
+  const shortened = []
+  products.value.forEach((product) => {
+    const { productId, productName, quantity: stock } = product
+    const wanted = clampQuantity(guest[productId], Number.MAX_SAFE_INTEGER)
+    if (!wanted) return
+    const current = quantities[productId] || 0
+    const next = clampQuantity(current + wanted, stock)
+    if (next < current + wanted) shortened.push(productName)
+    if (next === current) return forgetGuestItem(productId)
+    merged.push(productName)
+    cartMutationVersion++
+    quantities[productId] = next
+    syncCartItem(productId, next).then((result) => { if (result.saved) forgetGuestItem(productId) })
+  })
+  if (merged.length) toast.info(`已將登入前選購的 ${merged.join('、')} 加入購物車`)
+  if (shortened.length) toast.info(`${shortened.join('、')} 已達庫存上限，數量已自動調整`)
 }
 
 const setQuantity = (productId, value) => {
@@ -200,6 +235,10 @@ const loadServerCart = async () => {
     })
     if (adjusted.length) toast.info(`庫存已變動，購物車中的 ${adjusted.join('、')} 已自動調整`)
     serverCartReady.value = true
+    if (guestMergePending) {
+      guestMergePending = false
+      mergeGuestCart()
+    }
   } catch (error) {
     serverCartReady.value = false
     toast.error(errorText(error, '購物車載入失敗'))
