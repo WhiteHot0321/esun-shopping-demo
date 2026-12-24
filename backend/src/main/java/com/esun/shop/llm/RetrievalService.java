@@ -34,6 +34,10 @@ import java.util.concurrent.atomic.AtomicReference;
  *
  * <p>The snapshot is replaced atomically on {@link #reload()}, which {@link EmbeddingIndexRunner} and
  * {@link EmbeddingIndexService} call after writing embeddings.
+ *
+ * <p>With indexing enabled, a search fails with {@link KnowledgeIndexNotReadyException} until the startup indexing pass
+ * has finished and stored something. Answering from an empty or partial index would make the assistant claim that
+ * existing products and policies do not exist.
  */
 @Service
 public class RetrievalService {
@@ -43,6 +47,8 @@ public class RetrievalService {
     private final LlmClient llmClient;
     private final RetrievalMode defaultMode;
     private final HybridSettings hybridSettings;
+    private final boolean indexingEnabled;
+    private volatile boolean startupIndexingDone;
     private final AtomicReference<Snapshot> snapshot = new AtomicReference<>(Snapshot.EMPTY);
 
     @Autowired
@@ -50,16 +56,25 @@ public class RetrievalService {
                             @Value("${llm.rag.mode:vector}") String mode,
                             @Value("${llm.rag.hybrid.candidates:5}") int candidates,
                             @Value("${llm.rag.hybrid.rrf-k:60}") int rrfK,
-                            @Value("${llm.rag.hybrid.bm25-weight:0.5}") double bm25Weight) {
-        this(docEmbeddingRepository, llmClient, mode, new HybridSettings(candidates, rrfK, bm25Weight));
+                            @Value("${llm.rag.hybrid.bm25-weight:0.5}") double bm25Weight,
+                            @Value("${llm.indexing.enabled:true}") String indexingEnabled) {
+        // Same rule as the @ConditionalOnProperty of EmbeddingIndexRunner: only "true" creates the runner.
+        this(docEmbeddingRepository, llmClient, mode, new HybridSettings(candidates, rrfK, bm25Weight),
+                "true".equalsIgnoreCase(indexingEnabled));
     }
 
     RetrievalService(DocEmbeddingRepository docEmbeddingRepository, LlmClient llmClient, String mode,
                      HybridSettings hybridSettings) {
+        this(docEmbeddingRepository, llmClient, mode, hybridSettings, false);
+    }
+
+    RetrievalService(DocEmbeddingRepository docEmbeddingRepository, LlmClient llmClient, String mode,
+                     HybridSettings hybridSettings, boolean indexingEnabled) {
         this.docEmbeddingRepository = docEmbeddingRepository;
         this.llmClient = llmClient;
         this.defaultMode = RetrievalMode.parse(mode);
         this.hybridSettings = hybridSettings;
+        this.indexingEnabled = indexingEnabled;
     }
 
     public HybridSettings hybridSettings() {
@@ -88,6 +103,19 @@ public class RetrievalService {
         }
     }
 
+    /** Called by {@link EmbeddingIndexRunner} once a full indexing pass is stored and reloaded. */
+    void markStartupIndexingDone() {
+        startupIndexingDone = true;
+    }
+
+    boolean isReady() {
+        return isReady(snapshot.get());
+    }
+
+    private boolean isReady(Snapshot current) {
+        return !indexingEnabled || (startupIndexingDone && !current.docs().isEmpty());
+    }
+
     public List<SearchResult> search(String query, int topK) {
         return search(query, topK, defaultMode);
     }
@@ -99,6 +127,9 @@ public class RetrievalService {
     /** Like {@link #search(String, int, RetrievalMode)} with explicit hybrid settings; used by the offline evaluation. */
     public List<SearchResult> search(String query, int topK, RetrievalMode mode, HybridSettings settings) {
         Snapshot current = snapshot.get();
+        if (!isReady(current)) {
+            throw new KnowledgeIndexNotReadyException();
+        }
         return switch (mode) {
             case VECTOR -> vectorSearch(current, query, topK);
             case BM25 -> keywordSearch(current, query, topK);

@@ -112,3 +112,4 @@
 | [100-demo-blocking-p2-fixes.md](100-demo-blocking-p2-fixes.md) | 100 — 修正最影響 demo 的 4 個 P2（訪客購物車、demo 付款、商品圖片、手機選單） |
 | [101-demo-p2-auth-review-fixes.md](101-demo-p2-auth-review-fixes.md) | 101 — 修正其餘 4 個 P2：舊登入憑證、評論資格、商品名稱、貨到付款 |
 | [102-full-demo-retest-report.md](102-full-demo-retest-report.md) | 102 — 全專案 demo 重測報告（8 個 P2 全部修好；無 P1、P2） |
+| [103-startup-order-and-demo-doc-fixes.md](103-startup-order-and-demo-doc-fixes.md) | 103 — 修正重測發現的 3 個 P3：啟動順序與過時的 demo 文件 |

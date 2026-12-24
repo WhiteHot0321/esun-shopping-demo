@@ -123,7 +123,7 @@ class RetrievalServiceTest {
 
     @Test
     void springConstructorBuildsSettingsAndRejectsInvalidOnes() {
-        RetrievalService service = new RetrievalService(repository, llmClient, "hybrid", 10, 30, 0.5);
+        RetrievalService service = new RetrievalService(repository, llmClient, "hybrid", 10, 30, 0.5, "true");
 
         assertThat(service.hybridSettings()).isEqualTo(new HybridSettings(10, 30, 0.5));
         assertThatThrownBy(() -> new HybridSettings(0, 60, 1.0)).hasMessageContaining("candidates");
@@ -147,6 +147,30 @@ class RetrievalServiceTest {
         RetrievalService service = new RetrievalService(repository, llmClient, "bm25", HybridSettings.DESIGN_DEFAULT);
 
         assertThat(service.search("退款", 4)).isEmpty();
+    }
+
+    @Test
+    void searchIsUnavailableUntilTheStartupIndexingPassIsDone() {
+        givenRows(row("faq", "1", "退款需要多久", new float[]{1, 0}, MODEL));
+        when(llmClient.embedModel()).thenReturn(MODEL);
+        RetrievalService service = new RetrievalService(repository, llmClient, "bm25", HybridSettings.DESIGN_DEFAULT, true);
+
+        assertThatThrownBy(() -> service.search("退款", 4)).isInstanceOf(KnowledgeIndexNotReadyException.class);
+        // A product write reloads the snapshot while the startup pass is still running: the index is only partial.
+        service.reload();
+        assertThatThrownBy(() -> service.search("退款", 4)).isInstanceOf(KnowledgeIndexNotReadyException.class);
+
+        service.markStartupIndexingDone();
+        assertThat(service.search("退款", 4)).extracting(SearchResult::sourceId).containsExactly("1");
+    }
+
+    @Test
+    void searchStaysUnavailableWhenTheStartupPassStoredNothing() {
+        // The model was down during the first start, so every document was skipped.
+        RetrievalService service = new RetrievalService(repository, llmClient, "bm25", HybridSettings.DESIGN_DEFAULT, true);
+        service.markStartupIndexingDone();
+
+        assertThatThrownBy(() -> service.search("退款", 4)).isInstanceOf(KnowledgeIndexNotReadyException.class);
     }
 
     @Test

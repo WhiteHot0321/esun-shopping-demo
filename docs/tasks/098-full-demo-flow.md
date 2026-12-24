@@ -6,7 +6,7 @@
 
 **一頁版**
 
-1. 用 demo 堆疊加一個本機 override 檔（第 2.1 節）。**只用 `docker-compose.demo.yml` 時不能付款**，按「前往付款」會回 503。
+1. 用 `docker-compose.demo.yml` 啟動（第 2.1 節）。預設就能用沙盒付款，不需要額外設定。
 2. 開四個互相隔離的瀏覽器視窗：賣家、買家、管理員、買家二。
 3. 故事主線：賣家上架 → 買家用券下單 → 付款失敗再成功 → 賣家出貨 → 評論與推薦 → 管理員看儀表板、停用帳號、查稽核 → AI 客服。
 4. 短版約 5 分鐘，完整版約 19 分鐘。
@@ -50,28 +50,12 @@ demo 要證明三件事：
 
 用 `docker-compose.demo.yml`（MySQL + 後端 + 前端，不用 `.env`）。
 
-它沒有設定 `PAYMENT_PROVIDER`，後端預設是 `none`（[application.yml](../../backend/src/main/resources/application.yml)），所以付款要靠一個 override 檔打開沙盒模式。檔案放在 repo 外，不要提交：
-
-```powershell
-@'
-services:
-  backend:
-    environment:
-      PAYMENT_PROVIDER: sandbox
-      PAYMENT_CALLBACK_SECRET: ${DEMO_PAYMENT_CALLBACK_SECRET:?set DEMO_PAYMENT_CALLBACK_SECRET first}
-'@ | Out-File -Encoding ascii "$HOME\esun-demo.override.yml"
-```
-
-每開一個新的終端機都要先產生一次隨機簽章金鑰（沙盒要求至少 16 字元）：
-
-```powershell
-$env:DEMO_PAYMENT_CALLBACK_SECRET = [guid]::NewGuid().ToString('N')
-```
+它預設使用沙盒付款（`PAYMENT_PROVIDER: sandbox`），不需要 override 檔或自己產生金鑰（[100](100-demo-blocking-p2-fixes.md)）。
 
 在 repo 根目錄啟動。**前一天**先跑一次，讓映像建好：
 
 ```powershell
-docker compose -f docker-compose.demo.yml -f "$HOME\esun-demo.override.yml" up -d --build
+docker compose -f docker-compose.demo.yml up -d --build
 ```
 
 確認三個服務都在執行，且 mysql、backend 顯示 healthy：
@@ -80,7 +64,7 @@ docker compose -f docker-compose.demo.yml -f "$HOME\esun-demo.override.yml" up -
 docker compose -f docker-compose.demo.yml ps
 ```
 
-已確認：兩個檔案合併後 `docker compose config` 解析成功，沒設金鑰時會直接報錯。實際啟動待實測。README 寫約 3 分鐘，但第一次建置要下載依賴並編譯 Caddy，可能更久（待實測）。
+全新的資料庫已實測能啟動並走完沙盒付款（[102](102-full-demo-retest-report.md)）。README 寫約 3 分鐘，但第一次建置要下載依賴並編譯 Caddy，可能更久（待實測）。
 
 | 項目 | 網址 |
 |---|---|
@@ -139,7 +123,7 @@ docker compose -f docker-compose.demo.yml ps
 
 `S010` 旅行保溫瓶（890，庫存 10）**留到現場上架**，不要先建。
 
-商品名稱不要用 `'`、`"`、`<`、`>`。後端會先轉成 HTML 實體再存（[ProductService.java](../../backend/src/main/java/com/esun/shop/service/ProductService.java) 的 `escapeHtml`），畫面會顯示成 `&#39;` 這種字。
+商品名稱可以使用 `'`、`"`、`<`、`>`，畫面會照原樣顯示（[101](101-demo-p2-auth-review-fixes.md)）。
 
 ### 2.5 重置
 
@@ -294,31 +278,35 @@ W4 把步驟 4 的 `S003` 訂單付款成功，再按「取消訂單」。儀表
 
 | 做不到 | 原因 | 替代方案 |
 |---|---|---|
-| **付款（預設設定）** | demo compose 沒有設定付款供應商，回 503 | 用 2.1 的 override 開沙盒 |
 | **真實 ECPay 付款** | 需要公開網址接收回呼，而 Tailscale Funnel 已關閉且要維持關閉；付款也必須由本人操作 | 沙盒示範同一套入帳邏輯，再開 `EcpayPaymentIntegrationTest` 與 [035](035-payment-integration.md) 的紀錄：送出的表單曾被 ECPay 測試站接受，真實回呼尚未收過。[072](072-phase33-22-ecpay-stage-runbook.md) 需要 Funnel，是否執行由本人另外決定 |
 | **AI 客服** | 沒有 Ollama，且關閉索引 | 見下方三個方案 |
 | **Redis 預扣庫存與降級** | 沒有 Redis，開關預設也是關閉 | 儀表板顯示「未啟用」，說明庫存仍由資料庫保證；證據用 [013 演練紀錄](013-phase25-outage-drill-result-zh.md) 與 `RedisLiveOutageIntegrationTest` |
 | **監控、HTTPS、Flyway** | 只在正式環境的 compose | 開 [架構圖](../architecture.svg) 與 [事故手冊](../runbook-incident.md) 說明 |
-| **買家看到商品圖片** | 目錄卡片沒有顯示圖片，只有賣家的管理表格有縮圖 | 不要承諾買家看得到圖片 |
 | **寄出重設密碼信** | 沒有寄信服務，重設權杖只寫在後端日誌 | 不示範，也不要在投影時打開那段日誌 |
 
 **AI 客服的三個方案**，依穩定度排序：
 
 1. **看降級，再看紀錄**：照步驟 9 顯示錯誤訊息，然後開 [090](090-rag-support-hybrid-and-order-tools.md) 的實測表。最穩，建議當預設。
 2. **事先錄影**：在方案 3 可用時錄一段登入後詢問訂單的過程。
-3. **接本機 Ollama**：需要已下載 `qwen3:8b` 與 `bge-m3`。把 override 檔改成下面這樣（多最後兩行），再重新執行 2.1 的啟動指令：
+3. **接本機 Ollama**：需要已下載 `qwen3:8b` 與 `bge-m3`。在 repo 外建立一個 override 檔：
 
-   ```yaml
+   ```powershell
+   @'
    services:
      backend:
        environment:
-         PAYMENT_PROVIDER: sandbox
-         PAYMENT_CALLBACK_SECRET: ${DEMO_PAYMENT_CALLBACK_SECRET:?set DEMO_PAYMENT_CALLBACK_SECRET first}
          LLM_INDEXING_ENABLED: "true"
          OLLAMA_BASE_URL: http://host.docker.internal:11434
+   '@ | Out-File -Encoding ascii "$HOME\esun-demo.override.yml"
    ```
 
-   設定可以解析，但容器能否連到本機 Ollama 待實測。GPU 要空著，否則會超過 30 秒逾時。開啟後，上架商品也會同步呼叫模型，步驟 1 可能變慢，所以先問一題暖機。
+   再用兩個檔案啟動：
+
+   ```powershell
+   docker compose -f docker-compose.demo.yml -f "$HOME\esun-demo.override.yml" up -d --build
+   ```
+
+   容器連到本機 Ollama 已實測可行。第一次啟動要建立索引（實測約 13 秒），完成前客服會回覆暫時無法使用（[103](103-startup-order-and-demo-doc-fixes.md)）。GPU 要空著，否則會超過 30 秒逾時。開啟後，上架商品也會同步呼叫模型，步驟 1 可能變慢，所以先問一題暖機。
 
 系統只支援信用卡線上付款，AI 範例資料已改為「暫不支援貨到付款」（[101](101-demo-p2-auth-review-fixes.md)）。
 
@@ -330,7 +318,7 @@ W4 把步驟 4 的 `S003` 訂單付款成功，再按「取消訂單」。儀表
 |---|---|---|
 | 登入過期 | 突然被登出。token 效期只有 1 小時 | 開始前 10 分鐘全部重新登入，Swagger 也重新授權 |
 | 視窗身分混淆 | 畫面帳號與看到的資料不一致 | 嚴格照 2.2 分視窗；重新整理頁面並重新登入 |
-| 按付款出現「付款服務未啟用」 | 啟動時漏了 override | 用兩個 `-f` 重新執行 `up -d`，資料不會消失 |
+| 按付款出現「目前未開放線上付款」 | 啟動了別的 compose 檔 | 用 2.1 的指令重新執行 `up -d` |
 | 訂單或庫存沒更新 | 切換視窗後看到舊資料 | 訂單：關閉再打開面板。商品：按「重新整理」。賣家表格：按「重新載入」 |
 | 儀表板數字沒變 | 還在 15 秒快取內 | 等 15 秒再按「重新整理」，趁這時講索引的故事 |
 | 推薦沒有出現 | 不到兩位買家同時買過，或在 30 秒快取內 | 確認 2.4 第 6 項；當場改講「熱銷商品」與「新上架」標籤 |
@@ -361,7 +349,7 @@ W4 把步驟 4 的 `S003` 訂單付款成功，再按「取消訂單」。儀表
 
 **開始前 30 分鐘**
 
-- [ ] 終端機已設定 `DEMO_PAYMENT_CALLBACK_SECRET`，用兩個 `-f` 啟動
+- [ ] 用 2.1 的指令啟動（要展示 AI 客服時才加第二個 `-f`）
 - [ ] 後端狀態 healthy，商城與 Swagger 都打得開
 - [ ] 2.3、2.4 的帳號與資料齊全，`S010` 還沒建立，`S003` 庫存是 1
 - [ ] 用買家二隨便建一張訂單，確認「前往付款」會出現沙盒面板，再取消該訂單
@@ -380,14 +368,13 @@ W4 把步驟 4 的 `S003` 訂單付款成功，再按「取消訂單」。儀表
 
 ## 7. 待實測
 
+[102](102-full-demo-retest-report.md) 已實測 demo 啟動與沙盒付款、搶購的畫面訊息，以及容器連到本機 Ollama。其餘如下：
+
 | # | 項目 | 為什麼還不能確定 |
 |---|---|---|
-| 1 | demo 堆疊加 override 能啟動，沙盒付款能走完 | 只解析過設定，沒有啟動 |
 | 2 | 第一次建置需要多久 | 沒有建置 |
 | 3 | 2.3 升級管理員的指令對真實容器有效 | 只用替代 shell 驗證引號與管線 |
-| 4 | 搶購步驟的畫面訊息與順序 | 由前後端程式碼推得，沒有操作 |
 | 5 | Swagger 送兩次的結果與庫存變化 | 有整合測試，但沒在 Swagger 操作 |
 | 6 | 儀表板對照表的數字 | 由 SQL 與初始資料推算 |
 | 7 | 沒有 Ollama 時，上架商品會不會變慢 | 程式會略過索引失敗；連線應立即被拒，但沒有量過 |
-| 8 | 容器連到本機 Ollama | 沒有測試 `host.docker.internal` |
 | 9 | 各步驟與總時間 | 估計值，需要彩排 |

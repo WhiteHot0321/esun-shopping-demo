@@ -112,6 +112,8 @@ when `LLM_PROVIDER=ollama`.
    `UNAVAILABLE`/`TIMEOUT` (network or process) versus `REACHABLE_MISSING_MODELS` (models deleted or not pulled).
 3. Missing models: `$C exec ollama ollama pull <model>` for the model named in `OLLAMA_CHAT_MODEL`/`OLLAMA_EMBED_MODEL`.
 4. Otherwise `$C restart ollama`; the gauge recovers without a backend restart.
+   If the backend first started while the model was missing, its search index is empty and the assistant answers 503; the backend
+   retries every 60 s and logs `Embedding 索引完成` once the index is built (task 103), so no backend restart is needed.
 Recovery check: `shop_llm_ollama_up` is 1 within about 30 s of Ollama answering again; the alert resolves on the next
 evaluation.
 

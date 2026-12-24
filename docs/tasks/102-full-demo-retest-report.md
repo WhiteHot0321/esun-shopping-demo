@@ -96,6 +96,8 @@ UI 在內建瀏覽器的真實頁面上操作，多數由頁面腳本觸發按�
 
 ### 新發現的 P3
 
+以下 3 項已在 [103](103-startup-order-and-demo-doc-fixes.md) 修正。
+
 **新 P3-1 剛啟動時，AI 客服會誤答「資料中沒有這項資訊」**
 1. 用全新的索引啟動並開啟 AI。
 2. 後端一回應就問「起司蛋糕多少錢？」，得到「資料中沒有這項資訊」。
@@ -110,7 +112,7 @@ UI 在內建瀏覽器的真實頁面上操作，多數由頁面腳本觸發按�
 3. 日誌出現 `Redis stock missing; latched DB-only mode`，儀表板顯示降級，之後不會自己恢復。
 
 原因：`StockCacheService` 在 `ApplicationReadyEvent` 才預熱庫存，而 `EmbeddingIndexRunner` 是同步的 `ApplicationRunner`，會排在它前面；這時網站已經開始接受請求。
-影響：**庫存與訂單仍然正確**，只是失去 Redis 的加速。預設 demo 沒有 Redis，不受影響。正式環境的 Redis 會保存資料，所以推測只有第一次部署或 Redis 被清空時會遇到（由設定推斷，沒有在正式設定上實測），而且有 `shop_stock_cache_degraded` 告警。
+影響：**庫存與訂單仍然正確**，只是失去 Redis 的加速。預設 demo 沒有 Redis，不受影響。正式環境的 Redis 會保存資料，所以推測只有第一次部署或 Redis 被清空時會遇到（由設定推斷，沒有在正式設定上實測）。但[事故手冊](../runbook-incident.md)的 `StockCacheDegraded` 復原步驟就是清空計數器再啟動後端，所以復原當下也可能再次觸發。有 `shop_stock_cache_degraded` 告警。
 可能位置：`StockCacheService.java` 的 `preloadOnStartup`，改成在索引之前預熱。
 
 **新 P3-3 [098](098-full-demo-flow.md) 有四處已經過時**

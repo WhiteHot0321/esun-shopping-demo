@@ -10,6 +10,7 @@ import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.ApplicationRunner;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.dao.DataAccessException;
+import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
 import java.util.ArrayList;
@@ -38,6 +39,7 @@ public class EmbeddingIndexRunner implements ApplicationRunner {
     private final EmbeddingIndexService embeddingIndexService;
     private final RetrievalService retrievalService;
     private final LlmClient llmClient;
+    private volatile boolean startupPassFinished;
 
     public EmbeddingIndexRunner(ProductRepository productRepository,
                                  FaqRepository faqRepository,
@@ -57,6 +59,34 @@ public class EmbeddingIndexRunner implements ApplicationRunner {
 
     @Override
     public void run(ApplicationArguments args) {
+        try {
+            indexAll();
+        } finally {
+            startupPassFinished = true;
+        }
+    }
+
+    /**
+     * Repairs a startup pass that left nothing to answer from (model or database not up yet, model not pulled yet);
+     * without it the assistant would stay unavailable until the next restart. Does nothing once the index is usable.
+     * The single probe call keeps a dead model from costing one timeout per document on the shared scheduler thread.
+     */
+    @Scheduled(initialDelayString = "${llm.indexing.retry-interval-ms:60000}",
+            fixedDelayString = "${llm.indexing.retry-interval-ms:60000}")
+    public void retryUntilReady() {
+        if (!startupPassFinished || retrievalService.isReady()) {
+            return;
+        }
+        try {
+            llmClient.embed("ping");
+        } catch (LlmException | UnsupportedOperationException ex) {
+            log.warn("AI 客服索引尚未建立，embedding 模型仍無法使用，稍後重試：{}", ex.getMessage());
+            return;
+        }
+        indexAll();
+    }
+
+    private void indexAll() {
         List<IndexableDoc> docs = new ArrayList<>();
         Map<String, Map<String, IndexedState>> indexed = new HashMap<>();
         List<String> policyIds = new ArrayList<>();
@@ -73,7 +103,7 @@ public class EmbeddingIndexRunner implements ApplicationRunner {
             }
             removedPolicies = docEmbeddingRepository.deleteAllExcept(PolicyCorpus.SOURCE_TYPE, policyIds);
         } catch (DataAccessException ex) {
-            log.warn("略過 embedding 索引：資料庫目前無法使用", ex);
+            log.warn("略過 embedding 索引：資料庫目前無法使用；稍後重試，完成前 AI 客服會回覆暫時無法使用", ex);
             return;
         }
 
@@ -89,8 +119,9 @@ public class EmbeddingIndexRunner implements ApplicationRunner {
         log.info("Embedding 索引完成（模型 {}），本次新增/更新 {} 筆，移除已不存在的政策段落 {} 筆", model, embedded, removedPolicies);
         try {
             retrievalService.reload();
+            retrievalService.markStartupIndexingDone();
         } catch (DataAccessException ex) {
-            log.warn("embedding 已處理，但無法從資料庫重新載入檢索快取", ex);
+            log.warn("embedding 已處理，但無法從資料庫重新載入檢索快取；稍後重試", ex);
         }
     }
 
