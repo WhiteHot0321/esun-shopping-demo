@@ -227,6 +227,115 @@ describe('catalog and cart', () => {
   })
 })
 
+describe('product images', () => {
+  it('shows the first uploaded image to buyers and none for a product without images', async () => {
+    api.get.mockImplementation(url => Promise.resolve({ data: { data: url === '/products/available'
+      ? [{ ...products[0], imageUrls: ['/uploads/products/a.png', '/uploads/products/b.png'] }, { ...products[1], imageUrls: [] }]
+      : [] } }))
+    await mountApp()
+    const images = wrapper.findAll('.catalog img')
+    expect(images).toHaveLength(1)
+    expect(images[0].attributes('src')).toMatch(/\/uploads\/products\/a\.png$/)
+    expect(images[0].attributes('alt')).toBe('Tea')
+  })
+})
+
+describe('guest cart on sign-in', () => {
+  const guestKey = 'esunShop.cart.v1:guest'
+  const signIn = async () => {
+    const fallback = api.post.getMockImplementation()
+    api.post.mockImplementation((url, payload) => url === '/auth/login'
+      ? Promise.resolve({ data: { data: { token: 'jwt', email: 'member@example.com' } } })
+      : fallback(url, payload))
+    await fillAuth()
+    await submitAuth()
+  }
+
+  it('moves what the visitor picked into the member cart, once', async () => {
+    await mountApp()
+    await setQty('Tea', 2)
+    await signIn()
+    expect(api.post).toHaveBeenCalledWith('/cart/add', { productId: 'P001', quantity: 2 })
+    expect(qtyInput('Tea').element.value).toBe('2')
+    expect(wrapper.text()).toContain('已將登入前選購的 Tea 加入購物車')
+
+    serverCart = [{ id: 99, productId: 'P001', quantity: 2 }]
+    await button('登出').trigger('click')
+    await flushPromises()
+    expect(qtyInput('Tea').element.value).toBe('0')
+    api.post.mockClear()
+    await signIn()
+    expect(qtyInput('Tea').element.value).toBe('2')
+    expect(api.post.mock.calls.filter(([url]) => url === '/cart/add')).toHaveLength(0)
+    expect(api.put).not.toHaveBeenCalled()
+  })
+
+  it('adds to the quantity already in the member cart, up to the stock', async () => {
+    serverCart = [{ id: 11, productId: 'P001', quantity: 4 }, { id: 12, productId: 'P002', quantity: 1 }]
+    await mountApp()
+    await setQty('Tea', 3)
+    await setQty('Coffee Beans', 2)
+    await signIn()
+    expect(api.put).toHaveBeenCalledWith('/cart/items/11', { quantity: 5 })
+    expect(api.put).toHaveBeenCalledWith('/cart/items/12', { quantity: 3 })
+    expect(wrapper.text()).toContain('Tea 已達庫存上限')
+    expect(JSON.parse(localStorage.getItem(guestKey))).toEqual({})
+  })
+
+  it('keeps the guest line when the server refuses it', async () => {
+    await mountApp()
+    await setQty('Tea', 2)
+    api.post.mockImplementation(url => url === '/cart/add'
+      ? Promise.reject({ response: { status: 409, data: { message: '庫存不足' } } })
+      : Promise.resolve({ data: { data: null } }))
+    await signIn()
+    expect(wrapper.text()).toContain('庫存不足')
+    expect(qtyInput('Tea').element.value).toBe('0')
+    expect(JSON.parse(localStorage.getItem(guestKey))).toEqual({ P001: 2 })
+  })
+
+  it('still merges when the member cart only loads on a later attempt', async () => {
+    await mountApp()
+    await setQty('Tea', 2)
+    const working = api.get.getMockImplementation()
+    api.get.mockImplementation(url => url === '/cart' ? Promise.reject(new Error('offline')) : working(url))
+    await signIn()
+    expect(api.post.mock.calls.filter(([url]) => url === '/cart/add')).toHaveLength(0)
+    api.get.mockImplementation(working)
+    await button('重新整理').trigger('click')
+    await flushPromises()
+    expect(api.post).toHaveBeenCalledWith('/cart/add', { productId: 'P001', quantity: 2 })
+    expect(qtyInput('Tea').element.value).toBe('2')
+  })
+
+  it('does not touch the member cart when a signed-in page loads with old guest items', async () => {
+    const setItem = localStorage.clear
+    localStorage.clear = function () { setItem.call(this); this.setItem(guestKey, JSON.stringify({ P001: 2 })) }
+    try { await mountApp({ signedIn: true }) } finally { localStorage.clear = setItem }
+    expect(qtyInput('Tea').element.value).toBe('0')
+    expect(api.post).not.toHaveBeenCalled()
+  })
+})
+
+describe('small-screen member menu', () => {
+  it('opens from the toggle and closes on choosing an action, Escape and sign-out', async () => {
+    await mountApp({ signedIn: true })
+    const toggle = () => wrapper.get('.topbar__toggle')
+    const open = () => toggle().attributes('aria-expanded') === 'true' && wrapper.find('.topbar__menu--open').exists()
+    expect(open()).toBe(false)
+    await toggle().trigger('click')
+    expect(open()).toBe(true)
+    await button('個人資料').trigger('click')
+    expect(open()).toBe(false)
+    await toggle().trigger('click')
+    await toggle().trigger('keydown', { key: 'Escape' })
+    expect(open()).toBe(false)
+    await toggle().trigger('click')
+    await button('登出').trigger('click')
+    expect(wrapper.find('.topbar__toggle').exists()).toBe(false)
+  })
+})
+
 describe('checkout', () => {
   beforeEach(() => mountApp({ signedIn: true }))
 

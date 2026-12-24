@@ -17,6 +17,7 @@ import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
@@ -44,8 +45,10 @@ class PaymentDisabledIntegrationTest extends AbstractMySqlIntegrationTest {
                 .andReturn().getResponse().getContentAsString();
         String token = mapper.readTree(login).path("data").path("token").asText();
 
+        // Buyers see this text: it must not name configuration.
         mvc.perform(post("/api/orders/{id}/payment", "any").header("Authorization", "Bearer " + token))
-                .andExpect(status().isServiceUnavailable());
+                .andExpect(status().isServiceUnavailable())
+                .andExpect(jsonPath("$.message").value("目前未開放線上付款"));
         mvc.perform(post("/api/payments/{no}/sandbox-result", "PAYany").header("Authorization", "Bearer " + token)
                         .contentType(MediaType.APPLICATION_JSON).content("{\"result\":\"SUCCESS\"}"))
                 .andExpect(status().isNotFound());

@@ -108,3 +108,4 @@
 | [096-ops-dashboard-indexes.md](096-ops-dashboard-indexes.md) | 096 — Indexes for the ops dashboard queries, and the payment locking regression they would have caused |
 | [097-caddy-xcaddy-build.md](097-caddy-xcaddy-build.md) | 097 — Frontend image: Caddy rebuilt with xcaddy (patched x/net and klauspost/compress); Caddy Trivy exception removed |
 | [098-full-demo-flow.md](098-full-demo-flow.md) | 098 全專案 demo 流程 |
+| [100-demo-blocking-p2-fixes.md](100-demo-blocking-p2-fixes.md) | 100 — 修正最影響 demo 的 4 個 P2（訪客購物車、demo 付款、商品圖片、手機選單） |

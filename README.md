@@ -34,6 +34,7 @@ docker compose -f docker-compose.demo.yml up --build
 首次啟動會自動建立資料庫並匯入範例商品。要清空資料重來：`docker compose -f docker-compose.demo.yml down -v`。
 
 > ⚠️ 這是**本機展示用**：後端以預設（非 prod）profile 執行，JWT 金鑰與資料庫密碼是 `docker-compose.demo.yml` 內公開的拋棄式值（程式本身沒有任何內建密碼），因此兩個埠都只綁定 `127.0.0.1`。
+> 付款使用沙盒模式：在「我的訂單」按「前往付款」後，用「模擬付款成功／失敗」按鈕走完流程，不會真的扣款。
 > 為了保持輕量，展示堆疊不含 Redis 與 Ollama（庫存改走資料庫扣減、AI 客服顯示不可用）。
 > 對外部署請改用 `docker-compose.prod.yml` 與自己的 `.env.prod`（見下方「正式環境」）。可改埠：`DEMO_PORT`、`DEMO_API_PORT`。
 
