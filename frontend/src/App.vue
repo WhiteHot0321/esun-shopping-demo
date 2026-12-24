@@ -1,7 +1,7 @@
 <template>
   <a class="skip-link" href="#main">跳到主要內容</a>
 
-  <header class="topbar">
+  <header class="topbar" @keydown.esc="menuOpen = false">
     <div class="topbar__inner">
       <a class="brand" href="/">
         <span class="brand__mark" aria-hidden="true">E</span>
@@ -10,15 +10,21 @@
       <div class="topbar__user">
         <template v-if="auth.isAuthenticated">
           <span class="topbar__email" :title="auth.email">{{ auth.email }}</span>
-          <button type="button" class="btn btn--ghost btn--sm" @click="togglePanel('orders')">我的訂單</button>
-          <button v-if="isSeller" type="button" class="btn btn--ghost btn--sm" @click="togglePanel('sellerOrders')">訂單管理</button>
-          <button v-if="isAdmin" type="button" class="btn btn--ghost btn--sm" @click="togglePanel('dashboard')">營運儀表板</button>
-          <button v-if="isAdmin" type="button" class="btn btn--ghost btn--sm" @click="togglePanel('coupons')">優惠券管理</button>
-          <button v-if="isAdmin" type="button" class="btn btn--ghost btn--sm" @click="togglePanel('members')">會員管理</button>
-          <button v-if="isAdmin" type="button" class="btn btn--ghost btn--sm" @click="togglePanel('audit')">稽核日誌</button>
-          <button type="button" class="btn btn--ghost btn--sm" @click="toggleProfile">個人資料</button>
-          <button type="button" class="btn btn--ghost btn--sm" @click="toggleChangePassword">修改密碼</button>
-          <button type="button" class="btn btn--ghost btn--sm" @click="logout">登出</button>
+          <!-- Small screens only (see style.css): the actions collapse behind this button instead of widening the page. -->
+          <button type="button" class="btn btn--ghost btn--sm topbar__toggle" aria-controls="topbar-menu"
+            :aria-expanded="menuOpen" @click="menuOpen = !menuOpen">選單</button>
+          <nav id="topbar-menu" class="topbar__menu" :class="{ 'topbar__menu--open': menuOpen }" aria-label="會員功能"
+            @click="menuOpen = false">
+            <button type="button" class="btn btn--ghost btn--sm" @click="togglePanel('orders')">我的訂單</button>
+            <button v-if="isSeller" type="button" class="btn btn--ghost btn--sm" @click="togglePanel('sellerOrders')">訂單管理</button>
+            <button v-if="isAdmin" type="button" class="btn btn--ghost btn--sm" @click="togglePanel('dashboard')">營運儀表板</button>
+            <button v-if="isAdmin" type="button" class="btn btn--ghost btn--sm" @click="togglePanel('coupons')">優惠券管理</button>
+            <button v-if="isAdmin" type="button" class="btn btn--ghost btn--sm" @click="togglePanel('members')">會員管理</button>
+            <button v-if="isAdmin" type="button" class="btn btn--ghost btn--sm" @click="togglePanel('audit')">稽核日誌</button>
+            <button type="button" class="btn btn--ghost btn--sm" @click="toggleProfile">個人資料</button>
+            <button type="button" class="btn btn--ghost btn--sm" @click="toggleChangePassword">修改密碼</button>
+            <button type="button" class="btn btn--ghost btn--sm" @click="logout">登出</button>
+          </nav>
         </template>
         <button v-else type="button" class="btn btn--primary btn--sm" @click="focusLogin">登入 / 註冊</button>
       </div>
@@ -62,6 +68,7 @@ provide(TOAST_KEY, toast)
 
 const showChangePassword = ref(false)
 const showProfile = ref(false)
+const menuOpen = ref(false)
 // 'orders' (buyer history), 'sellerOrders' (fulfilment), 'dashboard', 'coupons', 'members' or 'audit' (all ADMIN);
 // only one is open at a time.
 const activePanel = ref('')
@@ -74,6 +81,7 @@ watch(() => auth.isAuthenticated, (authenticated) => {
     showChangePassword.value = false
     showProfile.value = false
     activePanel.value = ''
+    menuOpen.value = false
   }
 })
 

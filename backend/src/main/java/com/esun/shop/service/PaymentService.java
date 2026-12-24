@@ -84,8 +84,7 @@ public class PaymentService {
 
     private void requireEnabled() {
         if (!gateway.isEnabled()) {
-            throw new BusinessException("付款服務未啟用（開發環境請設定 PAYMENT_PROVIDER=sandbox）",
-                    HttpStatus.SERVICE_UNAVAILABLE);
+            throw new BusinessException("目前未開放線上付款", HttpStatus.SERVICE_UNAVAILABLE);
         }
     }
 
