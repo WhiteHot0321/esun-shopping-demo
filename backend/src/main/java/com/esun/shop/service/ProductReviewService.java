@@ -55,7 +55,7 @@ public class ProductReviewService {
         requireProduct(productId);
         Member member = requireMember(email);
         if (!reviewRepository.hasPurchased(member.getId(), productId)) {
-            throw new BusinessException("只有購買過此商品的會員才能評論", HttpStatus.FORBIDDEN);
+            throw new BusinessException("購買此商品並完成付款或收到商品後，才能評論", HttpStatus.FORBIDDEN);
         }
         try {
             reviewRepository.insert(productId, member.getId(), request.getRating(), request.getContent().trim());

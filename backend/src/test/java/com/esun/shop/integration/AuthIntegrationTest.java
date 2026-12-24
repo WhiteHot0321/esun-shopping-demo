@@ -90,9 +90,16 @@ class AuthIntegrationTest extends AbstractMySqlIntegrationTest {
                         .content(mapper.writeValueAsString(Map.of("currentPassword", "wrong-pw", "newPassword", "brand-new-pw"))))
                 .andExpect(status().isBadRequest());
 
-        mvc.perform(post("/api/auth/change-password").header("Authorization", "Bearer " + token)
+        String changed = mvc.perform(post("/api/auth/change-password").header("Authorization", "Bearer " + token)
                         .contentType("application/json")
                         .content(mapper.writeValueAsString(Map.of("currentPassword", "original-pw", "newPassword", "brand-new-pw"))))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.email").value(email))
+                .andReturn().getResponse().getContentAsString();
+        String freshToken = mapper.readTree(changed).path("data").path("token").asText();
+        // Every token from before the change is revoked; the session that changed the password continues.
+        mvc.perform(get("/api/member/profile").header("Authorization", "Bearer " + token))
+                .andExpect(status().isUnauthorized());
+        mvc.perform(get("/api/member/profile").header("Authorization", "Bearer " + freshToken))
                 .andExpect(status().isOk());
 
         String hash = jdbc.queryForObject("SELECT password_hash FROM member WHERE email = ?", String.class, email);
@@ -136,12 +143,21 @@ class AuthIntegrationTest extends AbstractMySqlIntegrationTest {
         String email = "resetpw-" + UUID.randomUUID() + "@example.com";
         register(email, "original-pw");
 
+        String login = mvc.perform(post("/api/auth/login").contentType("application/json")
+                        .content(mapper.writeValueAsString(Map.of("email", email, "password", "original-pw"))))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        String oldJwt = mapper.readTree(login).path("data").path("token").asText();
+        mvc.perform(get("/api/member/profile").header("Authorization", "Bearer " + oldJwt)).andExpect(status().isOk());
+
         String validToken = "valid-" + UUID.randomUUID();
         insertResetToken(email, validToken, LocalDateTime.now(ZoneOffset.UTC).plusMinutes(5));
 
         mvc.perform(post("/api/auth/reset-password").contentType("application/json")
                         .content(resetBody(validToken, "replacement-pw")))
                 .andExpect(status().isOk());
+        // A reset is what a victim does after losing the password: whoever still holds an old JWT must be cut off.
+        mvc.perform(get("/api/member/profile").header("Authorization", "Bearer " + oldJwt))
+                .andExpect(status().isUnauthorized());
         mvc.perform(post("/api/auth/reset-password").contentType("application/json")
                         .content(resetBody(validToken, "replayed-password")))
                 .andExpect(status().isBadRequest());

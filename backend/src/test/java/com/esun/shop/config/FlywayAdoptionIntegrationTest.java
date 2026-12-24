@@ -38,16 +38,16 @@ class FlywayAdoptionIntegrationTest {
     @Container
     static final MySQLContainer<?> INVALID = legacyChain(V1_LEGACY_SCRIPTS);
 
-    // The whole legacy chain, including the scripts that mirror Flyway V2/V3/V4, as a fresh dev database gets it.
+    // The whole legacy chain, including the scripts that mirror Flyway V2 to V5, as a fresh dev database gets it.
     @Container
     static final MySQLContainer<?> FULL_LEGACY = legacyChain(Stream.concat(V1_LEGACY_SCRIPTS.stream(),
             Stream.of("16_member_admin.sql", "17_rag_policy_source.sql",
-                    "18_ops_dashboard_indexes.sql")).toList());
+                    "18_ops_dashboard_indexes.sql", "19_demo_p2_data_fixes.sql")).toList());
 
     @Test
     void migratesEmptySchemaAndAdoptsOnlyExactLegacyStructureWithoutChangingData() {
         Flyway emptyFlyway = flyway(dataSource(EMPTY));
-        assertThat(emptyFlyway.migrate().migrationsExecuted).isEqualTo(4);
+        assertThat(emptyFlyway.migrate().migrationsExecuted).isEqualTo(5);
         assertThat(emptyFlyway.migrate().migrationsExecuted).isZero();
         JdbcTemplate emptyJdbc = jdbc(EMPTY);
         assertThat(routineCount(emptyJdbc)).isEqualTo(3);
@@ -95,6 +95,11 @@ class FlywayAdoptionIntegrationTest {
         assertThat(FlywayAdoptionConfiguration.schemaFingerprint(dataSource(LEGACY)))
                 .isEqualTo(FlywayAdoptionConfiguration.SUPPORTED_LEGACY_FINGERPRINT);
 
+        // Rows as the code before task 101 left them: V5 must repair these and nothing else.
+        legacyJdbc.update("UPDATE faq SET answer = '目前支援信用卡付款與貨到付款兩種方式，結帳時可自由選擇。' WHERE question = '目前提供哪些付款方式？'");
+        legacyJdbc.update("UPDATE product SET product_name = '&lt;限量版&gt; 5&quot; &#39;A&#39; &amp; B' WHERE product_id = 'P001'");
+        String untouchedName = legacyJdbc.queryForObject("SELECT product_name FROM product WHERE product_id = 'P002'", String.class);
+
         Flyway legacyFlyway = flyway(dataSource(LEGACY));
         new FlywayAdoptionConfiguration().flywayMigrationStrategy(dataSource(LEGACY), true).migrate(legacyFlyway);
         assertThat(legacyJdbc.queryForObject("SELECT quantity FROM product WHERE product_id = 'P001'", Integer.class)).isEqualTo(5);
@@ -102,6 +107,13 @@ class FlywayAdoptionIntegrationTest {
         assertThat(legacyJdbc.queryForObject("SELECT COUNT(*) FROM flyway_schema_history WHERE success = 1 AND version = '2'", Integer.class)).isEqualTo(1);
         assertThat(legacyJdbc.queryForObject("SELECT COUNT(*) FROM flyway_schema_history WHERE success = 1 AND version = '3'", Integer.class)).isEqualTo(1);
         assertThat(legacyJdbc.queryForObject("SELECT COUNT(*) FROM flyway_schema_history WHERE success = 1 AND version = '4'", Integer.class)).isEqualTo(1);
+        assertThat(legacyJdbc.queryForObject("SELECT COUNT(*) FROM flyway_schema_history WHERE success = 1 AND version = '5'", Integer.class)).isEqualTo(1);
+        assertThat(legacyJdbc.queryForObject("SELECT answer FROM faq WHERE question = '目前提供哪些付款方式？'", String.class))
+                .contains("暫不支援貨到付款");
+        assertThat(legacyJdbc.queryForObject("SELECT product_name FROM product WHERE product_id = 'P001'", String.class))
+                .isEqualTo("<限量版> 5\" 'A' &amp; B");
+        assertThat(legacyJdbc.queryForObject("SELECT product_name FROM product WHERE product_id = 'P002'", String.class))
+                .isEqualTo(untouchedName);
         assertThat(dashboardIndexSignature(legacyJdbc)).isEqualTo(dashboardIndexSignature(emptyJdbc));
         assertThat(legacyFlyway.migrate().migrationsExecuted).isZero();
         assertThat(memberAdminColumnSignature(legacyJdbc)).isEqualTo(memberAdminColumnSignature(emptyJdbc));
@@ -118,6 +130,12 @@ class FlywayAdoptionIntegrationTest {
         assertThat(dashboardIndexSignature(fullLegacyJdbc)).isEqualTo(dashboardIndexSignature(emptyJdbc))
                 .containsExactly("payment|idx_payment_status_updated|1|status", "payment|idx_payment_status_updated|2|updated_at",
                         "shop_order|idx_shop_order_pay_status|1|pay_status", "shop_order|idx_shop_order_pay_status|2|order_status");
+
+        // Same data fix through the script a dev database gets by hand.
+        fullLegacyJdbc.update("UPDATE product SET product_name = '&lt;b&gt;' WHERE product_id = 'P001'");
+        new ResourceDatabasePopulator(new FileSystemResource("DB/19_demo_p2_data_fixes.sql")).execute(dataSource(FULL_LEGACY));
+        assertThat(fullLegacyJdbc.queryForObject("SELECT product_name FROM product WHERE product_id = 'P001'", String.class))
+                .isEqualTo("<b>");
 
         // 18 is run by hand on existing dev databases, so a second run must be a no-op.
         new ResourceDatabasePopulator(new FileSystemResource("DB/18_ops_dashboard_indexes.sql")).execute(dataSource(FULL_LEGACY));

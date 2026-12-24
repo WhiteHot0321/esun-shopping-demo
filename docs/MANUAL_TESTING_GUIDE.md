@@ -113,7 +113,7 @@ docker compose up -d
 02_data.sql                   09_product_review.sql         16_member_admin.sql
 03_stored_procedures.sql      10_product_management.sql     17_rag_policy_source.sql
 04_add_order_request.sql      11_order_status.sql           18_ops_dashboard_indexes.sql
-04_faq.sql                    12_audit_log.sql
+04_faq.sql                    12_audit_log.sql              19_demo_p2_data_fixes.sql
 04_member.sql                 13_payment.sql
 05_password_reset_token.sql   14_coupon.sql
 06_member_profile.sql
@@ -450,7 +450,7 @@ curl -s http://localhost:11434/api/tags
 | 超過 500 字 | 輸入框最多只能輸入 500 字；直接呼叫 API 會回 400 |
 | Ollama 沒開、逾時（預設 30 秒）或缺模型 | 「AI 客服服務暫時無法使用，請稍後再試」（503），並出現「重新詢問」 |
 
-> 範例 FAQ 寫著支援「貨到付款」，但系統沒有這個付款方式。客服照 FAQ 回答時，這一點與實際功能不符。
+> 系統只支援信用卡線上付款。問「可以貨到付款嗎？」，客服應回答不支援。
 
 ---
 
@@ -460,7 +460,7 @@ curl -s http://localhost:11434/api/tags
 
 | 功能 | 需要的角色 | 參考 |
 |---|---|---|
-| 商品評論 | 買過該商品的會員 | [028](tasks/028-product-reviews-system.md) |
+| 商品評論 | 買過該商品的會員（訂單未取消，且已付款或已送達） | [028](tasks/028-product-reviews-system.md) |
 | 我的商品管理 | 賣家、管理員 | [031](tasks/031-seller-product-management.md) |
 | 訂單管理（確認、出貨、送達） | 賣家、管理員 | [033](tasks/033-order-status-flow.md) |
 | 稽核日誌 | 管理員 | [034](tasks/034-audit-log.md) |

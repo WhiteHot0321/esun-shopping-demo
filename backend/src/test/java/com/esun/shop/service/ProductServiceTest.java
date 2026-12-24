@@ -59,7 +59,7 @@ class ProductServiceTest {
     }
 
     @Test
-    void createProduct_newProductId_savesTrimmedAndEscapedProduct() {
+    void createProduct_newProductId_savesTrimmedNameExactlyAsTyped() {
         CreateProductRequest request = new CreateProductRequest();
         request.setProductId("P100");
         request.setProductName("  <script>alert('x')</script>  ");
@@ -75,7 +75,7 @@ class ProductServiceTest {
         Product saved = captor.getValue();
 
         assertThat(saved.getProductId()).isEqualTo("P100");
-        assertThat(saved.getProductName()).isEqualTo("&lt;script&gt;alert(&#39;x&#39;)&lt;/script&gt;");
+        assertThat(saved.getProductName()).isEqualTo("<script>alert('x')</script>");
         assertThat(saved.getPrice()).isEqualByComparingTo("199.00");
         assertThat(saved.getQuantity()).isEqualTo(10);
         assertThat(saved.getCreatorId()).isEqualTo("legacy");
@@ -164,7 +164,7 @@ class ProductServiceTest {
         UpdateProductRequest update = new UpdateProductRequest();
         update.setProductName("<b>new</b>");
         update.setPrice(BigDecimal.TEN);
-        when(productRepository.updateOwnedProduct("P001", "owner@example.com", "&lt;b&gt;new&lt;/b&gt;", BigDecimal.TEN))
+        when(productRepository.updateOwnedProduct("P001", "owner@example.com", "<b>new</b>", BigDecimal.TEN))
                 .thenReturn(1);
 
         productService.updateOwnedProduct("P001", update, "owner@example.com");

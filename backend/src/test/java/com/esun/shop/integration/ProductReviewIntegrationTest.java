@@ -73,6 +73,23 @@ class ProductReviewIntegrationTest extends AbstractMySqlIntegrationTest {
     }
 
     @Test
+    void onlyPaidOrDeliveredOrdersThatWereNotCancelledUnlockAReview() {
+        order("REVIEW-UNPAID", BUYER, 0, "CREATED");
+        order("REVIEW-CANCELLED", BUYER, 0, "CANCELLED");
+        order("REVIEW-PAID-CANCELLED", BUYER, 1, "CANCELLED");
+        order("REVIEW-SHIPPED-UNPAID", BUYER, 0, "SHIPPED");
+        BusinessException refused = assertThrows(BusinessException.class,
+                () -> reviewService.create(PRODUCT, BUYER, request(1, "never bought it")));
+        assertEquals(HttpStatus.FORBIDDEN, refused.getStatus());
+
+        order("REVIEW-DELIVERED-UNPAID", BUYER, 0, "DELIVERED");
+        assertNotNull(reviewService.create(PRODUCT, BUYER, request(5, "delivered")).getId());
+
+        order("REVIEW-PAID", OTHER, 1, "CREATED");
+        assertNotNull(reviewService.create(PRODUCT, OTHER, request(4, "paid")).getId());
+    }
+
+    @Test
     void concurrentDuplicateCreateHasExactlyOneWinner() throws Exception {
         purchase("REVIEW-ORDER-2", BUYER);
         CountDownLatch ready = new CountDownLatch(2);
@@ -128,8 +145,12 @@ class ProductReviewIntegrationTest extends AbstractMySqlIntegrationTest {
     }
 
     private void purchase(String orderId, String email) {
-        jdbc.update("INSERT INTO shop_order(order_id, member_id, price, pay_status) VALUES (?, ?, 100, 1)",
-                orderId, email);
+        order(orderId, email, 1, "CREATED");
+    }
+
+    private void order(String orderId, String email, int payStatus, String orderStatus) {
+        jdbc.update("INSERT INTO shop_order(order_id, member_id, price, pay_status, order_status) VALUES (?, ?, 100, ?, ?)",
+                orderId, email, payStatus, orderStatus);
         jdbc.update("INSERT INTO order_detail(order_id, product_id, quantity, unit_price, item_price) VALUES (?, ?, 1, 100, 100)",
                 orderId, PRODUCT);
     }

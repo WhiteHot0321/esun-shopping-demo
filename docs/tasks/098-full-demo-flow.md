@@ -320,7 +320,7 @@ W4 把步驟 4 的 `S003` 訂單付款成功，再按「取消訂單」。儀表
 
    設定可以解析，但容器能否連到本機 Ollama 待實測。GPU 要空著，否則會超過 30 秒逾時。開啟後，上架商品也會同步呼叫模型，步驟 1 可能變慢，所以先問一題暖機。
 
-AI 範例資料寫著支援「貨到付款」，但系統沒有這個付款方式。避開「有哪些付款方式？」這題。
+系統只支援信用卡線上付款，AI 範例資料已改為「暫不支援貨到付款」（[101](101-demo-p2-auth-review-fixes.md)）。
 
 ---
 
@@ -345,8 +345,8 @@ AI 範例資料寫著支援「貨到付款」，但系統沒有這個付款方�
 **可能被追問的已知行為**，先準備好答案：
 
 - 賣家可以對**未付款**的訂單出貨。這是保留的業務決策，見 [035](035-payment-integration.md)。
-- 只要訂單裡有該商品就能評論，不檢查是否已付款、送達或取消（[ProductReviewRepository.java](../../backend/src/main/java/com/esun/shop/repository/ProductReviewRepository.java) 的 `hasPurchased`）。
-- 修改密碼不會讓舊 token 失效，見 [074](074-phase4-3-member-admin.md) 的 Follow-up。
+- 評論需要該商品的訂單未取消，且已付款或已送達（[101](101-demo-p2-auth-review-fixes.md)）。
+- 修改或重設密碼會讓舊 token 立刻失效；修改密碼的那個畫面會換到新 token，保持登入（[101](101-demo-p2-auth-review-fixes.md)）。
 
 ---
 
