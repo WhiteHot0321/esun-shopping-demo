@@ -107,3 +107,4 @@
 | [095-phase4-5-ops-dashboard.md](095-phase4-5-ops-dashboard.md) | 095 — Phase 4.#5 M4 營運儀表板（管理端 API 與面板） |
 | [096-ops-dashboard-indexes.md](096-ops-dashboard-indexes.md) | 096 — Indexes for the ops dashboard queries, and the payment locking regression they would have caused |
 | [097-caddy-xcaddy-build.md](097-caddy-xcaddy-build.md) | 097 — Frontend image: Caddy rebuilt with xcaddy (patched x/net and klauspost/compress); Caddy Trivy exception removed |
+| [100-demo-blocking-p2-fixes.md](100-demo-blocking-p2-fixes.md) | 100 — 修正最影響 demo 的 4 個 P2（訪客購物車、demo 付款、商品圖片、手機選單） |

@@ -41,6 +41,8 @@
           <span class="product-card__id">{{ item.productId }}</span>
           <span class="badge" :class="stockBadge(item).tone">{{ stockBadge(item).text }}</span>
         </div>
+        <img v-if="item.imageUrls?.length" class="product-card__image" :src="assetUrl(item.imageUrls[0])"
+          :alt="item.productName" loading="lazy" />
         <h3 class="product-card__name">{{ item.productName }}</h3>
         <p class="product-card__price">{{ formatPrice(item.price) }}</p>
         <p class="muted" :aria-label="`${item.productName} 評分`">
@@ -57,7 +59,7 @@
 <script setup>
 import { computed, ref } from 'vue'
 import QuantityStepper from './QuantityStepper.vue'
-import { formatPrice } from '../format'
+import { assetUrl, formatPrice } from '../format'
 
 const props = defineProps({
   products: { type: Array, required: true },
