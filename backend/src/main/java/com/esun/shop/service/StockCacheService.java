@@ -5,10 +5,9 @@ import com.esun.shop.model.Product;
 import com.esun.shop.repository.ProductRepository;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.SmartInitializingSingleton;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.io.ClassPathResource;
-import org.springframework.boot.context.event.ApplicationReadyEvent;
-import org.springframework.context.event.EventListener;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.script.DefaultRedisScript;
 import org.springframework.stereotype.Service;
@@ -24,7 +23,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import org.springframework.scheduling.annotation.Scheduled;
 
 @Service
-public class StockCacheService {
+public class StockCacheService implements SmartInitializingSingleton {
     public enum Reservation { RESERVED, INSUFFICIENT, BYPASSED }
     public enum DependencyMode { DISABLED, ENABLED, LATCHED_DB_ONLY }
     public record DependencySnapshot(DependencyMode mode) {}
@@ -66,7 +65,16 @@ public class StockCacheService {
                 : DependencyMode.ENABLED);
     }
 
-    @EventListener(ApplicationReadyEvent.class)
+    /**
+     * Preloads before the web server accepts requests. An ApplicationReadyEvent listener is too late: that event waits
+     * for every ApplicationRunner (the embedding index can take many seconds), and an order arriving meanwhile would
+     * miss its counter and latch the DB-only mode until the next restart.
+     */
+    @Override
+    public void afterSingletonsInstantiated() {
+        preloadOnStartup();
+    }
+
     public void preloadOnStartup() {
         if (!enabled) return;
         try {
