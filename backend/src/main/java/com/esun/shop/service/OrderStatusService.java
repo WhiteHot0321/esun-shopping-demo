@@ -38,15 +38,17 @@ public class OrderStatusService {
     private final AuditLogService auditLogService;
     private final PaymentRepository paymentRepository;
     private final CouponService couponService;
+    private final PaymentGateway paymentGateway;
 
     public OrderStatusService(OrderRepository orderRepository, StockCacheService stockCacheService,
                               AuditLogService auditLogService, PaymentRepository paymentRepository,
-                              CouponService couponService) {
+                              CouponService couponService, PaymentGateway paymentGateway) {
         this.orderRepository = orderRepository;
         this.stockCacheService = stockCacheService;
         this.auditLogService = auditLogService;
         this.paymentRepository = paymentRepository;
         this.couponService = couponService;
+        this.paymentGateway = paymentGateway;
     }
 
     // ---- buyer ----
@@ -123,6 +125,10 @@ public class OrderStatusService {
         if (!current.canTransitionTo(target)) {
             throw new BusinessException("訂單目前狀態為 " + current + "，無法變更為 " + target, HttpStatus.CONFLICT);
         }
+        // Read from the locked row: a payment callback takes the same row lock, so it is either visible here or waits.
+        if (target == OrderStatus.SHIPPED && awaitingPayment(locked)) {
+            throw new BusinessException("訂單尚未付款，無法出貨", HttpStatus.CONFLICT);
+        }
         if (orderRepository.updateStatus(locked.orderId(), current.name(), target.name()) != 1) {
             throw new BusinessException("訂單狀態已被其他人變更，請重新整理", HttpStatus.CONFLICT);
         }
@@ -138,6 +144,16 @@ public class OrderStatusService {
             if (locked.couponId() != null) couponService.release(locked.couponId(), locked.memberId());
             restoreStock(locked.orderId());
         }
+    }
+
+    /**
+     * Cash on delivery is not offered, so an unpaid order must not ship. Not enforced while payments are switched off
+     * (nobody could ever pay, so every order would be stuck) or for a zero total (there is nothing to pay). Only PAID
+     * counts: it is set by a verified callback, unlike the legacy or unknown values an old row may still hold.
+     */
+    private boolean awaitingPayment(OrderHeader header) {
+        return paymentGateway.isEnabled() && header.payStatus() != PayStatus.PAID.ordinal()
+                && header.price().signum() > 0;
     }
 
     private void restoreStock(String orderId) {
@@ -180,11 +196,14 @@ public class OrderStatusService {
             List<ItemRow> visible = scope == null ? all : all.stream().filter(i -> scope.equals(i.creatorId())).toList();
             boolean wholeOrder = visible.size() == all.size();
             OrderStatus status = OrderStatus.valueOf(header.status());
+            boolean shipmentBlocked = sellerView && wholeOrder && status.canTransitionTo(OrderStatus.SHIPPED)
+                    && awaitingPayment(header);
             List<String> actions;
             if (!sellerView) {
                 actions = status.canTransitionTo(OrderStatus.CANCELLED) ? List.of(OrderStatus.CANCELLED.name()) : List.of();
             } else {
-                actions = wholeOrder ? status.nextStatuses().stream().map(Enum::name).toList() : List.of();
+                actions = wholeOrder ? status.nextStatuses().stream()
+                        .filter(next -> next != OrderStatus.SHIPPED || !shipmentBlocked).map(Enum::name).toList() : List.of();
             }
             BigDecimal price = wholeOrder ? header.price()
                     : visible.stream().map(ItemRow::itemPrice).reduce(BigDecimal.ZERO, BigDecimal::add);
@@ -197,7 +216,8 @@ public class OrderStatusService {
                     history.getOrDefault(header.orderId(), List.of()), actions,
                     payStatusName(header.payStatus()), header.paymentStatus(), payable,
                     wholeOrder ? header.couponCode() : null,
-                    wholeOrder && header.discountAmount() != null ? header.discountAmount() : BigDecimal.ZERO);
+                    wholeOrder && header.discountAmount() != null ? header.discountAmount() : BigDecimal.ZERO,
+                    shipmentBlocked);
         }).toList();
     }
 

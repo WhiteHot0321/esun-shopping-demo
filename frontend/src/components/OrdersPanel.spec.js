@@ -161,6 +161,16 @@ describe('OrdersPanel', () => {
       expect(wrapper.findAll('button').filter((item) => item.text() === '重新付款')).toHaveLength(1)
     })
 
+    it('tells the seller why an unpaid order cannot ship yet, and says nothing to the buyer', async () => {
+      const waiting = unpaid({ status: 'CONFIRMED', allowedActions: ['CANCELLED'], awaitingPayment: true })
+      api.get.mockResolvedValue(pageOf([waiting, order({ orderId: 'Ms2', awaitingPayment: false })]))
+      const seller = await mountPanel('seller')
+      expect(seller.findAll('[data-testid="awaiting-payment"]')).toHaveLength(1)
+      expect(button(seller, '標記出貨')).toBeUndefined()
+      const buyer = await mountPanel('buyer')
+      expect(buyer.find('[data-testid="awaiting-payment"]').exists()).toBe(false)
+    })
+
     it('never offers payment in seller mode', async () => {
       api.get.mockResolvedValue(pageOf([unpaid({ allowedActions: [] })]))
       const wrapper = await mountPanel('seller')

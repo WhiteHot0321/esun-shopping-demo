@@ -177,6 +177,7 @@ class OrderStatusIntegrationTest extends AbstractMySqlIntegrationTest {
         setStatus(seller, orderId, "CONFIRMED").andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.status").value("CONFIRMED"))
                 .andExpect(jsonPath("$.data.memberId").doesNotExist());
+        // Payments are switched off in this context (provider "none"), so the unpaid-order guard must not apply.
         setStatus(seller, orderId, "SHIPPED").andExpect(status().isOk());
         // Once shipped the buyer can no longer cancel, and stock stays deducted.
         mvc.perform(post("/api/orders/{id}/cancel", orderId).header("Authorization", bearer(buyer)))

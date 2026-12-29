@@ -114,3 +114,4 @@
 | [102-full-demo-retest-report.md](102-full-demo-retest-report.md) | 102 — 全專案 demo 重測報告（8 個 P2 全部修好；無 P1、P2） |
 | [103-startup-order-and-demo-doc-fixes.md](103-startup-order-and-demo-doc-fixes.md) | 103 — 修正重測發現的 3 個 P3：啟動順序與過時的 demo 文件 |
 | [104-demo-rehearsal-report.md](104-demo-rehearsal-report.md) | 104 — 照 098 腳本彩排完整版與短版（主要操作已驗證，含講解的時間未量；修正 098） |
+| [105-unpaid-order-shipping.md](105-unpaid-order-shipping.md) | 105 — 啟用付款時，未付款的訂單不能出貨 |
