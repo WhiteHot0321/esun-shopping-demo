@@ -19,6 +19,7 @@ export const createToasts = () => {
   }
 
   const show = (text, type = 'info') => {
+    if (!text) return null
     // Identical text already on screen: restart its timer instead of stacking duplicates.
     const existing = items.find((item) => item.text === text && item.type === type)
     if (existing) dismiss(existing.id)

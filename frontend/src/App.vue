@@ -32,15 +32,17 @@
   </header>
 
   <main id="main" class="container">
-    <OrdersPanel v-if="activePanel === 'orders'" mode="buyer" @close="activePanel = ''" />
-    <OrdersPanel v-if="activePanel === 'sellerOrders' && isSeller" mode="seller" @close="activePanel = ''" />
+    <OrdersPanel v-if="activePanel === 'orders'" mode="buyer" @close="activePanel = ''"
+      :stock-changed="reloadCatalogue" />
+    <OrdersPanel v-if="activePanel === 'sellerOrders' && isSeller" mode="seller" @close="activePanel = ''"
+      :stock-changed="reloadCatalogue" />
     <OpsDashboardPanel v-if="activePanel === 'dashboard' && isAdmin" @close="activePanel = ''" />
     <CouponPanel v-if="activePanel === 'coupons' && isAdmin" @close="activePanel = ''" />
     <MemberAdminPanel v-if="activePanel === 'members' && isAdmin" @close="activePanel = ''" />
     <AuditLogPanel v-if="activePanel === 'audit' && isAdmin" @close="activePanel = ''" />
     <ProfilePanel v-if="showProfile" @close="showProfile = false" />
     <ChangePasswordPanel v-if="showChangePassword" @close="showChangePassword = false" />
-    <ShopWorkspace />
+    <ShopWorkspace ref="workspace" />
   </main>
 
   <SupportChat />
@@ -69,6 +71,8 @@ provide(TOAST_KEY, toast)
 const showChangePassword = ref(false)
 const showProfile = ref(false)
 const menuOpen = ref(false)
+const workspace = ref(null)
+const reloadCatalogue = () => workspace.value?.loadProducts()
 // 'orders' (buyer history), 'sellerOrders' (fulfilment), 'dashboard', 'coupons', 'members' or 'audit' (all ADMIN);
 // only one is open at a time.
 const activePanel = ref('')

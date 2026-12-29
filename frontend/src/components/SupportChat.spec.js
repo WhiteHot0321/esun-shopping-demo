@@ -108,6 +108,13 @@ describe('SupportChat', () => {
     expect(labels).toEqual(['政策', 'FAQ', '商品'])
   })
 
+  it('drops Markdown bold markers but keeps other asterisks', async () => {
+    adapter.mockImplementation(async (config) => ok(config, { answer: '共 **2 件**，總計 **NT$300**。尺寸 3*5', sources: [] }))
+    await mountChat()
+    await ask('多少錢？')
+    expect(wrapper.get('.bubble--assistant p').text()).toBe('共 2 件，總計 NT$300。尺寸 3*5')
+  })
+
   it('offers the order sample and order wording only when signed in', async () => {
     await mountChat()
     expect(wrapper.findAll('.chip').map(c => c.text())).not.toContain('我最近的訂單狀態？')

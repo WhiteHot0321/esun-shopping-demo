@@ -50,8 +50,8 @@
       <template v-if="authenticated">
         <div class="field">
           <label for="member-id">會員編號</label>
-          <input id="member-id" v-model.trim="form.memberId" autocomplete="off" :disabled="busy" />
-          <p class="field__hint">預設為登入 Email，可視需要修改</p>
+          <input id="member-id" :value="form.memberId" autocomplete="off" readonly />
+          <p class="field__hint">訂單會建立在目前登入的帳號</p>
         </div>
 
         <div class="field address-book">
