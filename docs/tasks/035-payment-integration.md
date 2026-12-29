@@ -82,7 +82,7 @@ PAYMENT_PROVIDER=ecpay ECPAY_MERCHANT_ID=3002607 ECPAY_HASH_KEY=pwFHCqoQZGmho4w6
 - **真實 ECPay 只驗證了出站半邊**（見「實機驗證」）：ECPay 伺服器對我方回調的實際內容（含小寫欄位）尚未收過；此外未接藍新。
 - 審查者是同一模型家族的新 session，不是 Codex 的獨立審查；如需更強保證可再請 Codex 過一次。
 - 退款本身（呼叫 provider 退款 API、後台處理 `REFUND_REQUIRED`）、付款逾期自動取消、付款事件稽核（`audit_log` 目前不含付款事件）、對 callback 的速率限制、正式環境禁止預設 secret 的啟動檢查（目前僅 ERROR log）。
-- **業務決策待定**：出貨/確認尚未要求已付款（賣家可對未付款訂單 CONFIRMED/SHIPPED），保留 #11 行為以支援貨到付款情境。
+- ~~**業務決策待定**：出貨/確認尚未要求已付款，保留 #11 行為以支援貨到付款情境。~~ 已決定（2026-12-29）：不支援貨到付款，啟用付款時未付款不能出貨，見 [105](105-unpaid-order-shipping.md)。
 - 遲到的 SUCCESS 落在已關閉嘗試：訂單仍待付款則入帳，否則標 REFUND_REQUIRED（見「ECPay 整合」）。
 
 ## 本機啟用 sandbox

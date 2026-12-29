@@ -54,6 +54,9 @@
             <button type="button" class="link-button" :disabled="Boolean(busyId)" @click="paying = null">稍後再付</button>
           </div>
         </div>
+        <p v-if="isSeller && order.awaitingPayment" class="field__hint" data-testid="awaiting-payment">
+          買家尚未付款，付款後才能出貨。
+        </p>
         <div v-if="order.allowedActions?.length || (!isSeller && order.payable)" class="order-card__actions">
           <button v-if="!isSeller && order.payable && paying?.orderId !== order.orderId" type="button" class="btn btn--sm btn--primary"
             :disabled="Boolean(busyId)" @click="startPayment(order)">{{ order.paymentStatus === 'FAILED' ? '重新付款' : '前往付款' }}</button>

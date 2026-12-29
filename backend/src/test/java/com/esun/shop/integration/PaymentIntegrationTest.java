@@ -27,6 +27,8 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -77,6 +79,99 @@ class PaymentIntegrationTest extends AbstractMySqlIntegrationTest {
         createProduct(seller, "PO-" + tag, 100, 10);
         String orderId = placeOrder(buyer, "PO-" + tag, 1, null);
         assertThat(payStatusColumn(orderId)).isZero();
+    }
+
+    // ---- unpaid orders must not ship (task 105) ----
+
+    @Test
+    void sellerAndAdminCannotShipAnUnpaidOrderUntilItIsPaid() throws Exception {
+        Fixture f = fixture(1, 100);
+        String admin = token("ship-admin-" + f.tag + "@example.com", "ADMIN");
+        setStatus(f.seller, f.orderId, "CONFIRMED").andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.allowedActions.length()").value(1))
+                .andExpect(jsonPath("$.data.allowedActions[0]").value("CANCELLED"))
+                .andExpect(jsonPath("$.data.awaitingPayment").value(true));
+
+        setStatus(f.seller, f.orderId, "SHIPPED").andExpect(status().isConflict())
+                .andExpect(jsonPath("$.message").value("訂單尚未付款，無法出貨"));
+        setStatus(admin, f.orderId, "SHIPPED").andExpect(status().isConflict());
+        // A failed attempt is still unpaid.
+        String failed = startPayment(f);
+        signedCallback(failed, "100.00", PaymentResult.FAILED, null).andExpect(status().isOk());
+        setStatus(f.seller, f.orderId, "SHIPPED").andExpect(status().isConflict());
+        assertThat(orderStatus(f.orderId)).isEqualTo("CONFIRMED");
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM order_status_history WHERE order_id = ? AND to_status = 'SHIPPED'",
+                Integer.class, f.orderId)).isZero();
+
+        signedCallback(startPayment(f), "100.00", PaymentResult.SUCCESS, "REF-SHIP").andExpect(status().isOk());
+        mvc.perform(get("/api/seller/orders/{id}", f.orderId).header("Authorization", bearer(f.seller)))
+                .andExpect(jsonPath("$.data.awaitingPayment").value(false))
+                .andExpect(jsonPath("$.data.allowedActions[0]").value("SHIPPED"));
+        setStatus(f.seller, f.orderId, "SHIPPED").andExpect(status().isOk());
+        setStatus(f.seller, f.orderId, "DELIVERED").andExpect(status().isOk());
+    }
+
+    @Test
+    void legacyOrUnknownPayStatusDoesNotCountAsPaid() throws Exception {
+        for (int payStatus : new int[]{2, 9}) {
+            Fixture f = fixture(1, 100);
+            jdbc.update("UPDATE shop_order SET order_status = 'CONFIRMED', pay_status = ? WHERE order_id = ?", payStatus, f.orderId);
+            mvc.perform(get("/api/seller/orders/{id}", f.orderId).header("Authorization", bearer(f.seller)))
+                    .andExpect(jsonPath("$.data.allowedActions.length()").value(1))
+                    .andExpect(jsonPath("$.data.allowedActions[0]").value("CANCELLED"));
+            setStatus(f.seller, f.orderId, "SHIPPED").andExpect(status().isConflict());
+        }
+    }
+
+    /** The guard must read the locked row: a payment that commits while shipping waits for the lock counts. */
+    @Test
+    void shippingWaitsForAPaymentInProgressAndSeesIt() throws Exception {
+        Fixture f = fixture(1, 100);
+        setStatus(f.seller, f.orderId, "CONFIRMED").andExpect(status().isOk());
+        String tradeNo = startPayment(f);
+        CountDownLatch orderLocked = new CountDownLatch(1);
+        CountDownLatch commit = new CountDownLatch(1);
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        try {
+            Future<?> payment = pool.submit(() -> transactionTemplate.executeWithoutResult(tx -> {
+                try {
+                    signedCallback(tradeNo, "100.00", PaymentResult.SUCCESS, "REF-RACE").andExpect(status().isOk());
+                    orderLocked.countDown();
+                    commit.await(20, TimeUnit.SECONDS);
+                } catch (Exception ex) {
+                    throw new IllegalStateException(ex);
+                }
+            }));
+            assertThat(orderLocked.await(20, TimeUnit.SECONDS)).isTrue();
+            Future<Integer> shipping = pool.submit(() -> setStatus(f.seller, f.orderId, "SHIPPED").andReturn().getResponse().getStatus());
+            assertThatThrownBy(() -> shipping.get(1, TimeUnit.SECONDS))
+                    .isInstanceOf(TimeoutException.class);
+            commit.countDown();
+            payment.get(20, TimeUnit.SECONDS);
+            assertThat(shipping.get(20, TimeUnit.SECONDS)).isEqualTo(200);
+        } finally {
+            commit.countDown();
+            pool.shutdownNow();
+        }
+        assertThat(orderStatus(f.orderId)).isEqualTo("SHIPPED");
+    }
+
+    @Test
+    void zeroTotalAndAlreadyShippedUnpaidOrdersAreNotStuck() throws Exception {
+        Fixture free = fixture(1, 100);
+        jdbc.update("UPDATE shop_order SET price = 0, order_status = 'CONFIRMED' WHERE order_id = ?", free.orderId);
+        setStatus(free.seller, free.orderId, "SHIPPED").andExpect(status().isOk());
+
+        // Shipped unpaid before this rule existed: delivery can still be recorded.
+        Fixture old = fixture(1, 100);
+        jdbc.update("UPDATE shop_order SET order_status = 'SHIPPED' WHERE order_id = ?", old.orderId);
+        setStatus(old.seller, old.orderId, "DELIVERED").andExpect(status().isOk());
+    }
+
+    private org.springframework.test.web.servlet.ResultActions setStatus(String token, String orderId, String target)
+            throws Exception {
+        return mvc.perform(post("/api/seller/orders/{id}/status", orderId).header("Authorization", bearer(token))
+                .contentType(MediaType.APPLICATION_JSON).content("{\"status\":\"" + target + "\"}"));
     }
 
     // ---- starting a payment ----

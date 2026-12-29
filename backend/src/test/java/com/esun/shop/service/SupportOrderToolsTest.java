@@ -157,6 +157,6 @@ class SupportOrderToolsTest {
         return new OrderView(id, ME, "SHIPPED", new BigDecimal("300"), at, "王小明", "0912-345-678", "台北市測試路 1 號",
                 List.of(new OrderView.Item("P1", "防水登山鞋", 1, new BigDecimal("300"), new BigDecimal("300"))),
                 List.of(new OrderView.TimelineEntry(null, "CREATED", "BUYER", at)),
-                List.of(), "PAID", "SUCCEEDED", false, null, BigDecimal.ZERO);
+                List.of(), "PAID", "SUCCEEDED", false, null, BigDecimal.ZERO, false);
     }
 }

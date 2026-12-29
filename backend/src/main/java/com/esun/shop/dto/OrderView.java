@@ -27,7 +27,9 @@ public record OrderView(
         /** Coupon code applied at checkout, or null. Hidden from a seller who sees only part of the order. */
         String couponCode,
         /** Discount already deducted from {@code price} (price + discountAmount = pre-discount subtotal). */
-        BigDecimal discountAmount) {
+        BigDecimal discountAmount,
+        /** Seller view only: the order would be ready to ship, but the buyer has not paid yet. */
+        boolean awaitingPayment) {
 
     public record Item(String productId, String productName, int quantity, BigDecimal unitPrice, BigDecimal itemPrice) { }
 
