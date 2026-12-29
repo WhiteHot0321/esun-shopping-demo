@@ -14,7 +14,7 @@ Spring Boot + Vue + MySQL 的購物車／電商示範專案。起初依玉山銀
 - 可觀測性：Correlation ID、JSON 日誌、Prometheus / Grafana / 告警規則
 - 工程化：Testcontainers 整合測試、GitHub Actions CI、映像漏洞掃描與 SBOM、Flyway migration
 
-> **目前狀態與限制**：核心功能與測試已完成。部署管線（`scripts/deploy-vm.sh` + CI `deploy` job）已寫好並以 stub 測試，**但還沒有在真實主機上跑過**；ECPay 的真實 stage 付款與回呼尚未驗證。最新的驗證紀錄見 [docs/project-state.md](docs/project-state.md)。
+> **目前狀態與限制**：核心功能與測試已完成。部署管線（`scripts/deploy-vm.sh` + CI `deploy` job）已寫好並以 stub 測試，**但還沒有在真實主機上跑過**；ECPay 的真實 stage 付款與回呼沒有驗證過（2026-12-29 決定不做），只有自動化測試。最新的驗證紀錄見 [docs/project-state.md](docs/project-state.md)。
 
 ---
 

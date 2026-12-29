@@ -19,7 +19,7 @@ Caddy 的 Trivy 例外（CVE-2026-78661，2026-12-28 到期）**不在這份**�
 | 2 | 客服提示詞後續（090 剩下的三個問題） | Medium | 無（需本機 GPU） | A / B / C | 1 之後 |
 | 3 | Phase 4.#5 M4 營運儀表板 | Low | 無 | A / B / C | A 可與 2A 並行；B 等 2B 結束 |
 | 4 | Phase 3.3 #20 推薦快取收尾（獨立審查＋量測） | Low | 無 | A / B / C | 3 之後 |
-| 5 | Phase 3.3 #22 ECPay stage 真實付款 | Critical（只動證據，不動程式） | **owner 親自付款** | A / B / C | owner 有空時 |
+| 5 | ~~Phase 3.3 #22 ECPay stage 真實付款~~ | Critical（只動證據，不動程式） | **owner 親自付款** | A / B / C | **不做，2026-12-29 owner 決定關閉** |
 | 6 | Phase 3.3 #18 B3 實機部署＋#21 主機維運 | Critical | **需要 VM** | 0 決策 → 沿用 075 / 新 A/B/C | 有 VM 才開始 |
 
 ---
@@ -180,7 +180,9 @@ rate limiting 維持延後（後端沒有 trusted-proxy 設定，Caddy 後面所
 
 ---
 
-## 5 — Phase 3.3 #22 ECPay stage 真實付款（需要 owner）
+## 5 — Phase 3.3 #22 ECPay stage 真實付款（已關閉，不做）
+
+> 2026-12-29：owner 決定不做這項測試，直接關閉。真實的 stage 付款與入站回呼**從未驗證**；以下提示詞只留作紀錄。
 
 步驟書已存在：`docs/tasks/072-phase33-22-ecpay-stage-runbook.md`（2026-11-16 更新為本機 dev 模式，只有 callback 對外）。
 付款頁面由 **owner 在自己的 Chrome 操作**；agent 不輸入卡號、不代為付款。從 11-16 到現在後端經過 Spring Boot 4（088）與時區（092）變更，所以先做 A 確認步驟書還對。
