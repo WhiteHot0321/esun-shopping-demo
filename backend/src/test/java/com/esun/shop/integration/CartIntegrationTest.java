@@ -139,6 +139,40 @@ class CartIntegrationTest extends AbstractMySqlIntegrationTest {
     }
 
     @Test
+    void checkoutReplayReturnsTheOrderOnlyForTheSameAddressAndCoupon() throws Exception {
+        String token = register("cart-replay@example.com");
+        add(token, "P002", 2, 2);
+        long addressId = createAddress(token);
+        long otherAddressId = createAddress(token);
+        String requestId = UUID.randomUUID().toString();
+        String original = checkoutBody(requestId, addressId, null);
+        String orderId = mapper.readTree(checkout(token, original).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString()).path("data").path("orderId").asText();
+
+        // The response got lost: the cart is empty now, and something new may already be in it.
+        checkout(token, original).andExpect(status().isOk()).andExpect(jsonPath("$.data.orderId").value(orderId));
+        add(token, "P002", 1, 1);
+        checkout(token, original).andExpect(status().isOk()).andExpect(jsonPath("$.data.orderId").value(orderId));
+
+        checkout(token, checkoutBody(requestId, otherAddressId, null)).andExpect(status().isConflict());
+        checkout(token, checkoutBody(requestId, addressId, "SAVE10")).andExpect(status().isConflict());
+
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM shop_order", Integer.class)).isEqualTo(1);
+        assertThat(jdbc.queryForObject("SELECT quantity FROM shopping_cart", Integer.class)).isEqualTo(1);
+    }
+
+    private org.springframework.test.web.servlet.ResultActions checkout(String token, String body) throws Exception {
+        return mvc.perform(post("/api/cart/checkout").header("Authorization", bearer(token))
+                .contentType(MediaType.APPLICATION_JSON).content(body));
+    }
+
+    private String checkoutBody(String requestId, long addressId, String coupon) {
+        Map<String, Object> body = new java.util.HashMap<>(Map.of("requestId", requestId, "shippingAddressId", addressId));
+        if (coupon != null) body.put("couponCode", coupon);
+        return mapper.writeValueAsString(body);
+    }
+
+    @Test
     void concurrentCheckoutWithDifferentRequestIdsConsumesCartExactlyOnce() throws Exception {
         String token = register("cart-concurrent@example.com");
         add(token, "P002", 1, 1);

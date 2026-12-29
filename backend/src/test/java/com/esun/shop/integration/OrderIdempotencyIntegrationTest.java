@@ -147,6 +147,41 @@ class OrderIdempotencyIntegrationTest extends AbstractMySqlIntegrationTest {
         assertThat(quantity(productId)).isEqualTo(1);
     }
 
+    @Test
+    void createOrder_sameRequestIdWithOtherContent_isRejectedAndChangesNothing() {
+        String productId = "IDEM-CONTENT";
+        String otherProduct = "IDEM-CONTENT-2";
+        String requestId = UUID.randomUUID().toString();
+        seedProduct(productId, 10);
+        seedProduct(otherProduct, 10);
+        String orderId = orderService.createOrder(request(requestId, "IDEM-CONTENT",
+                List.of(item(productId, 2), item(otherProduct, 1))));
+
+        // The same lines, in another order or split up, are still the same request.
+        assertThat(orderService.createOrder(request(requestId, "IDEM-CONTENT",
+                List.of(item(otherProduct, 1), item(productId, 1), item(productId, 1))))).isEqualTo(orderId);
+
+        CreateOrderRequest withCoupon = request(requestId, "IDEM-CONTENT", List.of(item(productId, 2), item(otherProduct, 1)));
+        withCoupon.setCouponCode("SAVE10");
+        CreateOrderRequest withAddress = request(requestId, "IDEM-CONTENT", List.of(item(productId, 2), item(otherProduct, 1)));
+        withAddress.setShippingAddressId(Long.MAX_VALUE);
+        for (CreateOrderRequest changed : List.of(
+                request(requestId, "IDEM-CONTENT", List.of(item(productId, 3), item(otherProduct, 1))),
+                request(requestId, "IDEM-CONTENT", List.of(item(productId, 2))),
+                request(requestId, "IDEM-CONTENT", List.of(item(productId, 2), item(otherProduct, 1), item("P001", 1))),
+                withCoupon, withAddress)) {
+            assertThatThrownBy(() -> orderService.createOrder(changed)).isInstanceOf(BusinessException.class)
+                    .satisfies(error -> {
+                        assertThat(((BusinessException) error).getStatus().value()).isEqualTo(409);
+                        assertThat(error.getMessage()).contains("內容不同").doesNotContain(orderId);
+                    });
+        }
+
+        assertThat(count("SELECT COUNT(*) FROM shop_order WHERE member_id = ?", "IDEM-CONTENT")).isEqualTo(1);
+        assertThat(quantity(productId)).isEqualTo(8);
+        assertThat(quantity(otherProduct)).isEqualTo(9);
+    }
+
     private List<String> runConcurrently(int callers, ThrowingOrderCall call) throws Exception {
         CountDownLatch ready = new CountDownLatch(callers);
         CountDownLatch start = new CountDownLatch(1);

@@ -27,6 +27,9 @@ public class OrderRepository {
                               String shippingAddress, int payStatus, String paymentStatus,
                               Long couponId, String couponCode, BigDecimal discountAmount) { }
 
+    /** What the buyer asked for when the order was created, as stored: total quantity per product, address, coupon. */
+    public record OrderContent(Long shippingAddressId, String couponCode, Map<String, Integer> quantities) { }
+
     /** One order line plus the owning seller, so callers can apply seller scoping in memory. */
     public record ItemRow(String orderId, String productId, String productName, int quantity,
                           BigDecimal unitPrice, BigDecimal itemPrice, String creatorId) { }
@@ -73,6 +76,16 @@ public class OrderRepository {
             request.setMemberId(rs.getString("member_id"));
             return request;
         }, requestId).stream().findFirst();
+    }
+
+    public Optional<OrderContent> findContent(String orderId) {
+        Map<String, Integer> quantities = new HashMap<>();
+        jdbcTemplate.query("SELECT product_id, quantity FROM order_detail WHERE order_id = ?", rs -> {
+            quantities.merge(rs.getString("product_id"), rs.getInt("quantity"), Integer::sum);
+        }, orderId);
+        return jdbcTemplate.query("SELECT shipping_address_id, coupon_code FROM shop_order WHERE order_id = ?",
+                (rs, n) -> new OrderContent(rs.getObject("shipping_address_id", Long.class), rs.getString("coupon_code"),
+                        quantities), orderId).stream().findFirst();
     }
 
     public void insertOrderDetail(OrderDetail detail) {

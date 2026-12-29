@@ -78,6 +78,8 @@ public class OrderTransactionService {
             if (!memberId.equals(original.getMemberId())) {
                 throw new BusinessException("requestId 已被其他會員使用", HttpStatus.CONFLICT);
             }
+            OrderReplay.requireSameContent(orderRepository, original.getOrderId(), request.getShippingAddressId(),
+                    request.getCouponCode(), request.getItems());
             return new OrderCreationResult(original.getOrderId(), false);
         }
 
