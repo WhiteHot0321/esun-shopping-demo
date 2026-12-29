@@ -7,7 +7,8 @@
         @set-quantity="setQuantity" @view-reviews="reviewProduct = $event" />
       <RecommendationStrip v-if="auth.isAuthenticated" title="為你推薦" :refresh-key="recommendationKey"
         @add="addRecommended" />
-      <ProductReviews v-if="reviewProduct" :product="reviewProduct" :authenticated="auth.isAuthenticated"
+      <!-- Keyed by account: hidden reviews and moderation must not outlive the session that was allowed to see them. -->
+      <ProductReviews v-if="reviewProduct" :key="auth.email" :product="reviewProduct" :authenticated="auth.isAuthenticated"
         :role="auth.role" @close="reviewProduct = null" @changed="loadProducts" />
       <RecommendationStrip v-if="reviewProduct" :product-id="reviewProduct.productId"
         :title="`買過「${reviewProduct.productName}」的人也買了`" :refresh-key="recommendationKey" @add="addRecommended" />
@@ -89,10 +90,9 @@ const restoreCart = () => {
   cartReady.value = true
 }
 
-// Member ID defaults to the signed-in email but stays editable; only overwrite it while the
-// user has not typed something of their own.
+// Shown for information only: the server always orders for the signed-in member.
 watch(() => auth.email, (next, previous) => {
-  if (!form.memberId || form.memberId === previous) form.memberId = next
+  form.memberId = next
   serverCartReady.value = false
   guestMergePending = Boolean(next && !previous)
   if (products.value.length) {
@@ -216,11 +216,15 @@ const waitForCartSyncs = async () => {
 }
 
 const loadServerCart = async () => {
+  // An answer that arrives after the account changed belongs to someone else; the new account loads its own cart.
+  const owner = auth.email
   try {
     const pending = [...cartSyncs.values()]
     if (pending.length) await Promise.allSettled(pending)
+    if (owner !== auth.email) return
     const requestedVersion = cartMutationVersion
     const { data } = await api.get('/cart')
+    if (owner !== auth.email) return
     if (requestedVersion !== cartMutationVersion || cartSyncs.size) return loadServerCart()
     const items = Array.isArray(data.data) ? data.data : []
     const byProduct = new Map(items.map(item => [item.productId, item]))
@@ -240,18 +244,24 @@ const loadServerCart = async () => {
       mergeGuestCart()
     }
   } catch (error) {
+    if (owner !== auth.email) return
     serverCartReady.value = false
     toast.error(errorText(error, '購物車載入失敗'))
   }
 }
 
+// Several things reload the catalogue (checkout, cancellation, seller edits): only the newest answer may be shown.
+let latestProductLoad = 0
 const loadProducts = async () => {
+  const current = ++latestProductLoad
   loadStatus.value = 'loading'
   try {
     const { data } = await api.get('/products/available')
+    if (current !== latestProductLoad) return
     products.value = data.data || []
     if (!cartReady.value) restoreCart()
     if (auth.isAuthenticated) await loadServerCart()
+    if (current !== latestProductLoad) return
     // Keep the cart consistent with fresh stock: drop vanished products, shrink over-stock lines.
     const stock = new Map(products.value.map((p) => [p.productId, p]))
     const adjusted = []
@@ -266,6 +276,7 @@ const loadProducts = async () => {
     loadStatus.value = 'ready'
     recommendationKey.value++
   } catch (error) {
+    if (current !== latestProductLoad) return
     loadStatus.value = 'error'
     toast.error(errorText(error, '商品載入失敗'))
   }
@@ -300,10 +311,6 @@ const submitOrder = () => {
   if (!auth.isAuthenticated) return toast.info('請先登入會員才能建立訂單')
   const items = selected.value.map((i) => ({ productId: i.productId, quantity: i.quantity }))
   if (!items.length && !lifecycle.attempt) return toast.info('請至少選擇一項商品')
-  if (!form.memberId) {
-    document.getElementById('member-id')?.focus()
-    return toast.info('請輸入會員編號')
-  }
   return finish(lifecycle.submit({ ...form, items }, async (request) => {
     await waitForCartSyncs()
     return api.post('/cart/checkout', {
@@ -334,4 +341,6 @@ const retry = () => {
 }
 
 onMounted(loadProducts)
+// App reloads the catalogue when a cancelled order returns its stock.
+defineExpose({ loadProducts })
 </script>

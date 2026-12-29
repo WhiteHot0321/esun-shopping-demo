@@ -38,7 +38,7 @@
         <span v-if="review.visibility === 'HIDDEN'" class="badge badge--warn">已隱藏</span>
       </div>
       <p>{{ review.content }}</p>
-      <button v-if="['SELLER','ADMIN'].includes(role)" type="button" class="btn btn--ghost btn--sm"
+      <button v-if="canModerate" type="button" class="btn btn--ghost btn--sm"
         @click="moderate(review)">{{ review.visibility === 'HIDDEN' ? '恢復' : '隱藏' }}</button>
     </article>
   </section>
@@ -63,26 +63,41 @@ const mine = ref(null)
 const sort = ref('newest')
 const loading = ref(false)
 const busy = ref(false)
+const canModerate = ref(false)
 const form = reactive({ rating: 5, content: '' })
 
+// Only the newest load may update the view: a slow answer for the previous product must not show its reviews, or its
+// moderation buttons, under this one.
+let latestLoad = 0
 const load = async () => {
+  const current = ++latestLoad
   loading.value = true
+  canModerate.value = false
   try {
     const { data } = await api.get(`/products/${props.product.productId}/reviews`, { params: { page: 0, size: 20, sort: sort.value } })
+    if (current !== latestLoad) return
     Object.assign(summary, data.data)
     reviews.value = data.data.reviews || []
     if (props.authenticated && props.role === 'BUYER') {
       const mineResponse = await api.get(`/reviews/mine/${props.product.productId}`)
+      if (current !== latestLoad) return
       mine.value = mineResponse.data.data
       Object.assign(form, mine.value ? { rating: mine.value.rating, content: mine.value.content } : { rating: 5, content: '' })
     } else if (['SELLER', 'ADMIN'].includes(props.role)) {
-      const sellerResponse = await api.get('/seller/reviews', { params: { productId: props.product.productId, page: 0, size: 20 } })
-      reviews.value = sellerResponse.data.data || []
+      try {
+        const sellerResponse = await api.get('/seller/reviews', { params: { productId: props.product.productId, page: 0, size: 20 } })
+        if (current !== latestLoad) return
+        reviews.value = sellerResponse.data.data || []
+        canModerate.value = true
+      } catch (error) {
+        // 403: another seller's product. Keep the public reviews loaded above, without moderation.
+        if (error.response?.status !== 403) throw error
+      }
     }
   } catch (error) {
-    toast.error(errorText(error, '評論載入失敗'))
+    if (current === latestLoad) toast.error(errorText(error, '評論載入失敗'))
   } finally {
-    loading.value = false
+    if (current === latestLoad) loading.value = false
   }
 }
 

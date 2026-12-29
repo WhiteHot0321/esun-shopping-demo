@@ -191,7 +191,7 @@ docker compose -p esun-demo-show -f docker-compose.demo.yml down -v
 - **說**：「前端只送優惠碼，折多少由伺服器算；送出訂單時會鎖住優惠券再驗一次。」
 - **工程重點**：
   - 優惠券用資料列鎖，並發結帳不會超發。依據：[CouponService.java](../../backend/src/main/java/com/esun/shop/service/CouponService.java) 的 `redeem`、[036](036-coupon-system.md)、`CouponIntegrationTest`。
-  - 「會員編號」欄位可以改，但結帳請求不會送出它，後端只認 JWT。依據：[CartController.java](../../backend/src/main/java/com/esun/shop/controller/CartController.java)。
+  - 「會員編號」欄位是唯讀的，結帳請求也不會送出它，後端只認 JWT。依據：[CartController.java](../../backend/src/main/java/com/esun/shop/controller/CartController.java)。
 
 ### 步驟 3：付款先失敗、再成功（短，2 分鐘）
 

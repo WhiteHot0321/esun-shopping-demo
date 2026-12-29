@@ -74,6 +74,9 @@ const log = ref(null)
 const input = ref(null)
 let nextId = 1
 
+// Answers are shown as plain text, but the model sometimes marks bold with Markdown.
+const plainText = (text) => (text || '').replace(/\*\*([^*\n]+)\*\*/g, '$1')
+
 const scrollToEnd = async () => {
   await nextTick()
   if (log.value) log.value.scrollTop = log.value.scrollHeight
@@ -101,7 +104,7 @@ const ask = async (text) => {
   scrollToEnd()
   try {
     const result = await askSupport(trimmed)
-    push({ role: 'assistant', text: result.answer, sources: result.sources || [] })
+    push({ role: 'assistant', text: plainText(result.answer), sources: result.sources || [] })
   } catch (err) {
     if (err.response?.status === 401) {
       // The stored token was rejected and api.js has already cleared it. No retry button: a retry would

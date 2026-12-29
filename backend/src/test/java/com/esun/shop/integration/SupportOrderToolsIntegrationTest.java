@@ -71,11 +71,11 @@ class SupportOrderToolsIntegrationTest extends AbstractMySqlIntegrationTest {
     void ownOrderIsAnsweredFromTheToolResult() throws Exception {
         Fixture f = fixture();
         llm.script(call("get_order_status", Map.of("order_id", f.aliceOrder)));
-        llm.script(messages -> answer("您的訂單狀態是 CREATED"));
+        llm.script(messages -> answer("您的訂單狀態是待確認"));
 
         ask(f.aliceToken, "我的訂單 " + f.aliceOrder + " 到哪了？")
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.answer").value("您的訂單狀態是 CREATED"));
+                .andExpect(jsonPath("$.data.answer").value("您的訂單狀態是待確認"));
 
         assertThat(llm.requests).hasSize(2);
         assertThat(toolNames(llm.requests.get(0).tools()))
@@ -83,7 +83,8 @@ class SupportOrderToolsIntegrationTest extends AbstractMySqlIntegrationTest {
         JsonNode result = lastToolResult(llm.requests.get(1));
         assertThat(result.path("found").asBoolean()).isTrue();
         assertThat(result.path("orderId").asText()).isEqualTo(f.aliceOrder);
-        assertThat(result.path("status").asText()).isEqualTo("CREATED");
+        assertThat(result.path("status").asText()).isEqualTo("待確認");
+        assertThat(result.path("payStatus").asText()).isEqualTo("未付款");
         assertThat(result.path("total").decimalValue()).isEqualByComparingTo("240");
         assertThat(result.path("items").get(0).path("productName").asText()).isEqualTo("Item " + f.product);
         assertThat(result.path("items").get(0).path("quantity").asInt()).isEqualTo(2);

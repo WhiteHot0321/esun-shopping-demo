@@ -83,6 +83,39 @@ describe('OrdersPanel', () => {
     expect(button(wrapper, '取消訂單')).toBeUndefined()
   })
 
+  it('mentions the manual refund only when cancelling a paid order', async () => {
+    window.confirm.mockReturnValue(false)
+    api.get.mockResolvedValue(pageOf([order({ payStatus: 'PAID', paymentStatus: 'SUCCEEDED' }), order({ orderId: 'Ms2', payStatus: 'PENDING' })]))
+    const wrapper = await mountPanel('buyer')
+    const cancels = wrapper.findAll('button').filter((item) => item.text() === '取消訂單')
+    await cancels[0].trigger('click')
+    await cancels[1].trigger('click')
+    expect(window.confirm.mock.calls[0][0]).toContain('退款需由人工處理')
+    expect(window.confirm.mock.calls[1][0]).not.toContain('退款')
+  })
+
+  it('reports a stock change only after a successful cancellation', async () => {
+    api.get.mockResolvedValue(pageOf([order({ allowedActions: ['CONFIRMED', 'CANCELLED'] })]))
+    api.post.mockResolvedValueOnce({ data: {} }).mockRejectedValueOnce({ response: { status: 409, data: { message: 'x' } } })
+    let answerCancel
+    api.post.mockReturnValueOnce(new Promise((resolve) => { answerCancel = resolve }))
+    const stockChanged = vi.fn()
+    const wrapper = await mountPanel('seller')
+    await wrapper.setProps({ stockChanged })
+    await button(wrapper, '確認訂單').trigger('click')
+    await flushPromises()
+    await button(wrapper, '取消訂單').trigger('click')
+    await flushPromises()
+    expect(stockChanged).not.toHaveBeenCalled()
+    // The panel may be closed before the server answers.
+    await button(wrapper, '取消訂單').trigger('click')
+    wrapper.unmount()
+    expect(stockChanged).not.toHaveBeenCalled()
+    answerCancel({ data: {} })
+    await flushPromises()
+    expect(stockChanged).toHaveBeenCalledTimes(1)
+  })
+
   it('does nothing when the cancel confirmation is declined', async () => {
     window.confirm.mockReturnValue(false)
     api.get.mockResolvedValue(pageOf([order()]))

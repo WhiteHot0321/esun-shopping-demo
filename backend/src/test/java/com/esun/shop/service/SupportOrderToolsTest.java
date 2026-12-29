@@ -69,10 +69,27 @@ class SupportOrderToolsTest {
 
         verify(orderStatusService).getMine("O1", ME);
         assertThat(result.get("found")).isEqualTo(true);
-        assertThat(result.get("status")).isEqualTo("SHIPPED");
+        assertThat(result.get("status")).isEqualTo("已出貨");
+        assertThat(result.get("payStatus")).isEqualTo("已付款");
+        assertThat(result.get("paymentStatus")).isEqualTo("付款成功");
         // The receiver snapshot and the member id are not handed to the model.
         assertThat(result.keySet()).doesNotContain("memberId", "receiverName", "receiverPhone", "shippingAddress");
         assertThat(mapper.writeValueAsString(result)).doesNotContain("王小明", "0912", "台北市", ME);
+    }
+
+    /** The model repeats statuses verbatim, so an unlabelled one would show up in English in the chat (task 106). */
+    @Test
+    void everyStatusTheModelCanSeeHasAChineseLabel() throws Exception {
+        List<String> names = java.util.stream.Stream.<Enum<?>[]>of(com.esun.shop.model.OrderStatus.values(),
+                com.esun.shop.model.PayStatus.values(), com.esun.shop.model.PaymentStatus.values())
+                .flatMap(java.util.Arrays::stream).map(Enum::name).toList();
+        for (String name : names) {
+            OrderView view = order("O1", name);
+            when(orderStatusService.getMine("O1", ME)).thenReturn(view);
+            when(orderStatusService.listMine(ME, null, null, 0, 5)).thenReturn(new OrderPageResponse(List.of(view), 1, 0, 5));
+            assertThat(tools.execute(new ToolCall("get_order_status", Map.of("order_id", "O1")), ME)).doesNotContain(name);
+            assertThat(tools.execute(new ToolCall("list_my_recent_orders", Map.of()), ME)).doesNotContain(name);
+        }
     }
 
     @Test
@@ -150,6 +167,13 @@ class SupportOrderToolsTest {
         assertThatThrownBy(() -> tools.execute(new ToolCall("list_my_recent_orders", Map.of()), " "))
                 .isInstanceOf(IllegalStateException.class);
         verifyNoInteractions(orderStatusService);
+    }
+
+    private static OrderView order(String id, String everyStatus) {
+        LocalDateTime at = LocalDateTime.of(2026, 12, 1, 10, 0);
+        return new OrderView(id, ME, everyStatus, BigDecimal.TEN, at, null, null, null, List.of(),
+                List.of(new OrderView.TimelineEntry(null, everyStatus, "BUYER", at)),
+                List.of(), everyStatus, everyStatus, false, null, BigDecimal.ZERO, false);
     }
 
     private static OrderView order(String id) {

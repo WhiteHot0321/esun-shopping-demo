@@ -28,6 +28,8 @@ api.interceptors.response.use(
       localStorage.removeItem('accessToken')
       localStorage.removeItem('authenticatedEmail')
       localStorage.removeItem('authenticatedRole')
+      // App announces the expiry once; errorText() stays silent for the request that ran into it.
+      if (error.config?.headers?.Authorization) error.sessionExpired = true
       window.dispatchEvent(new Event('auth-expired'))
     }
     return Promise.reject(error)

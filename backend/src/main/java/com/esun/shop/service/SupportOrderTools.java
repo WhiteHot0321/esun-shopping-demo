@@ -53,6 +53,18 @@ public class SupportOrderTools {
                                     "description", "筆數，1 到 " + MAX_RECENT_ORDERS + "，預設 " + MAX_RECENT_ORDERS)),
                             "required", List.of())));
 
+    /**
+     * What the buyer sees in 「我的訂單」 (OrdersPanel.vue). The model repeats status values verbatim, so it is given
+     * these instead of the enum names. The three enums share no name with a different meaning except PayStatus.SHIPPED,
+     * a legacy value nothing sets.
+     */
+    private static final Map<String, String> LABELS = Map.ofEntries(
+            Map.entry("CREATED", "待確認"), Map.entry("CONFIRMED", "已確認"), Map.entry("SHIPPED", "已出貨"),
+            Map.entry("DELIVERED", "已送達"), Map.entry("CANCELLED", "已取消"),
+            Map.entry("PENDING", "未付款"), Map.entry("PAID", "已付款"),
+            Map.entry("INITIATED", "付款處理中"), Map.entry("SUCCEEDED", "付款成功"),
+            Map.entry("FAILED", "付款失敗"), Map.entry("REFUND_REQUIRED", "待退款"));
+
     private final OrderStatusService orderStatusService;
     private final ObjectMapper objectMapper;
 
@@ -107,9 +119,9 @@ public class SupportOrderTools {
         Map<String, Object> order = new LinkedHashMap<>();
         order.put("found", true);
         order.put("orderId", view.orderId());
-        order.put("status", view.status());
-        order.put("payStatus", view.payStatus());
-        order.put("paymentStatus", view.paymentStatus());
+        order.put("status", label(view.status()));
+        order.put("payStatus", label(view.payStatus()));
+        order.put("paymentStatus", label(view.paymentStatus()));
         order.put("total", view.price());
         order.put("discountAmount", view.discountAmount());
         order.put("couponCode", view.couponCode());
@@ -120,7 +132,7 @@ public class SupportOrderTools {
                 "unitPrice", item.unitPrice(),
                 "subtotal", item.itemPrice())).toList());
         order.put("timeline", view.timeline().stream().map(entry -> fields(
-                "status", entry.toStatus(),
+                "status", label(entry.toStatus()),
                 "at", String.valueOf(entry.createdAt()))).toList());
         return order;
     }
@@ -131,8 +143,12 @@ public class SupportOrderTools {
         return Map.of("orders", page.orders().stream().map(view -> fields(
                 "orderId", view.orderId(),
                 "createdAt", String.valueOf(view.createdAt()),
-                "status", view.status(),
+                "status", label(view.status()),
                 "total", view.price())).toList());
+    }
+
+    private static String label(String status) {
+        return status == null ? null : LABELS.getOrDefault(status, status);
     }
 
     /** Insertion-ordered map that, unlike {@code Map.of}, accepts null values (e.g. an order without payment). */

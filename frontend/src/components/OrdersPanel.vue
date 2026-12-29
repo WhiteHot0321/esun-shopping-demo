@@ -84,7 +84,11 @@ import { errorText, formatPrice } from '../format'
 // mode "buyer": the caller's own orders (cancel only). mode "seller": orders containing the caller's
 // products (SELLER) or every order (ADMIN), with fulfilment transitions. The backend decides which
 // actions are legal (allowedActions); this component never derives permissions on its own.
-const props = defineProps({ mode: { type: String, default: 'buyer' } })
+const props = defineProps({
+  mode: { type: String, default: 'buyer' },
+  // Called after a cancellation returned stock. A prop, not an event: Vue drops events from a panel closed meanwhile.
+  stockChanged: { type: Function, default: null }
+})
 defineEmits(['close'])
 
 const toast = useToast()
@@ -173,7 +177,8 @@ const goPage = (value) => {
 
 const act = async (order, action) => {
   if (busyId.value) return
-  if (action === 'CANCELLED' && !window.confirm(`確定要取消訂單 ${order.orderId} 嗎？庫存會退回。`)) return
+  const refundNote = order.payStatus === 'PAID' ? '此訂單已付款，退款需由人工處理，不會自動退回。' : ''
+  if (action === 'CANCELLED' && !window.confirm(`確定要取消訂單 ${order.orderId} 嗎？庫存會退回。${refundNote}`)) return
   busyId.value = order.orderId
   if (paying.value?.orderId === order.orderId) paying.value = null
   try {
@@ -183,6 +188,7 @@ const act = async (order, action) => {
       await api.post(`/orders/${order.orderId}/cancel`)
     }
     toast.success(`訂單已更新為「${statusLabel(action)}」`)
+    if (action === 'CANCELLED') props.stockChanged?.()
   } catch (error) {
     // 409 means someone else already moved the order; reload so the shown actions are current.
     toast.error(errorText(error, '更新訂單失敗，請稍後再試'))

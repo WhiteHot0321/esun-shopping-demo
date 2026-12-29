@@ -9,6 +9,7 @@ export const formatPrice = (value) => {
 
 // Backend messages are already user-facing Chinese; only fall back when there is none.
 export const errorText = (error, fallback = '操作失敗，請稍後再試') => {
+  if (error?.sessionExpired) return '' // already announced by App (see api.js)
   if (error?.response?.data?.message) return error.response.data.message
   if (error && !error.response) return '無法連線到伺服器，請確認網路後再試一次'
   return fallback

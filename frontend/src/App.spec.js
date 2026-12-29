@@ -294,6 +294,30 @@ describe('guest cart on sign-in', () => {
     expect(JSON.parse(localStorage.getItem(guestKey))).toEqual({ P001: 2 })
   })
 
+  it('ignores a cart answer that arrives after another member signed in', async () => {
+    const answer = api.get.getMockImplementation()
+    const slow = deferred()
+    await mountApp({ signedIn: true })
+    api.get.mockImplementation(url => url === '/cart' ? slow.promise : answer(url))
+    await button('重新整理').trigger('click')
+    await flushPromises()
+    await button('登出').trigger('click')
+    await flushPromises()
+    expect(qtyInput('Tea').element.value).toBe('0')
+
+    api.get.mockImplementation(answer)
+    serverCart = [{ id: 20, productId: 'P001', quantity: 1 }]
+    api.post.mockResolvedValue({ data: { data: { token: 'jwt-b', email: 'other@example.com' } } })
+    await fillAuth('other@example.com')
+    await submitAuth()
+    expect(qtyInput('Tea').element.value).toBe('1')
+    slow.resolve({ data: { data: [{ id: 10, productId: 'P001', quantity: 4 }] } })
+    await flushPromises()
+    expect(qtyInput('Tea').element.value).toBe('1')
+    await setQty('Tea', 3)
+    expect(api.put).toHaveBeenCalledWith('/cart/items/20', { quantity: 3 })
+  })
+
   it('still merges when the member cart only loads on a later attempt', async () => {
     await mountApp()
     await setQty('Tea', 2)
@@ -406,13 +430,51 @@ describe('checkout', () => {
     expect(wrapper.text()).toContain('Coffee Beans 已自動調整')
   })
 
-  it('requires a member id before sending', async () => {
-    await setQty('Tea', 1)
-    await wrapper.get('#member-id').setValue('')
-    await checkout()
-    expect(api.post.mock.calls.filter(([url]) => url === '/cart/checkout')).toHaveLength(0)
-    expect(wrapper.text()).toContain('請輸入會員編號')
+  it('keeps the newest catalogue when an older reload answers last', async () => {
+    const answer = api.get.getMockImplementation()
+    const slow = deferred()
+    const catalogue = quantity => ({ data: { data: [{ ...products[0], quantity }] } })
+    let calls = 0
+    api.get.mockImplementation(path => path === '/products/available'
+      ? (calls++ === 0 ? slow.promise : Promise.resolve(catalogue(3))) : answer(path))
+    await button('重新整理').trigger('click')
+    const workspace = wrapper.findComponent({ name: 'ShopWorkspace' })
+    await workspace.vm.loadProducts()
+    await flushPromises()
+    slow.resolve(catalogue(9))
+    await flushPromises()
+    expect(calls).toBe(2)
+    expect(qtyInput('Tea').attributes('max')).toBe('3')
   })
+
+  it('shows the member id as read-only, since the server always uses the signed-in member', () => {
+    expect(wrapper.get('#member-id').attributes('readonly')).toBeDefined()
+    expect(wrapper.get('#member-id').element.value).toBe('member@example.com')
+    expect(wrapper.get('form.checkout').text()).not.toContain('可視需要修改')
+  })
+
+  it.each([['buyer', 'BUYER', '我的訂單', '/orders/Ms1/cancel'], ['seller', 'SELLER', '訂單管理', '/seller/orders/Ms1/status']])(
+    'refreshes the catalogue stock after a %s cancels an order', async (_, role, menu, url) => {
+      wrapper.unmount()
+      await mountApp({ signedIn: true, role })
+      const answer = api.get.getMockImplementation()
+      let stock = 5
+      api.get.mockImplementation(path => {
+        if (path === '/orders' || path === '/seller/orders') {
+          return Promise.resolve({ data: { data: { total: 1, orders: [{ orderId: 'Ms1', status: 'CREATED', price: 25, items: [], timeline: [], allowedActions: ['CANCELLED'] }] } } })
+        }
+        if (path === '/products/available') return Promise.resolve({ data: { data: [{ ...products[0], quantity: stock }] } })
+        return answer(path)
+      })
+      vi.spyOn(window, 'confirm').mockReturnValue(true)
+      await button(menu).trigger('click')
+      await flushPromises()
+      stock = 7
+      await button('取消訂單').trigger('click')
+      await flushPromises()
+      expect(api.post.mock.calls.map(([path]) => path)).toContain(url)
+      expect(qtyInput('Tea').attributes('max')).toBe('7')
+    })
 })
 
 describe('product form', () => {
@@ -630,6 +692,14 @@ describe('product reviews', () => {
     await wrapper.findAll('button').find(b => b.text() === '隱藏').trigger('click')
     await flushPromises()
     expect(api.post).toHaveBeenCalledWith('/seller/reviews/7/hide')
+
+    // Signing out with the reviews open takes the seller-only view away.
+    review.content = '公開評論'
+    await button('登出').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('#reviews-title').exists()).toBe(true)
+    expect(button('隱藏')).toBeUndefined()
+    expect(wrapper.text()).not.toContain('待審核')
   })
 })
 
