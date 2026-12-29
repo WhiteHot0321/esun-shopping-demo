@@ -98,6 +98,7 @@ public class CartService {
             if (!email.equals(replay.get().getMemberId())) {
                 throw new BusinessException("requestId 已被其他會員使用", HttpStatus.CONFLICT);
             }
+            OrderReplay.requireSameContent(orderRepository, replay.get().getOrderId(), shippingAddressId, couponCode, null);
             return replay.get().getOrderId();
         }
 

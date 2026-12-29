@@ -35,7 +35,7 @@ abstract class AbstractMySqlIntegrationTest {
 
     private static final String[] LEGACY_ORDER_MEMBERS = {
             "MEMBER-A", "MEMBER-B", "MEMBER-X", "MEMBER-Y", "MEMBER-ROLLBACK",
-            "IDEM-MEMBER", "IDEM-DISTINCT", "IDEM-ROLLBACK", "IDEM-OWNER", "IDEM-OTHER",
+            "IDEM-MEMBER", "IDEM-DISTINCT", "IDEM-ROLLBACK", "IDEM-OWNER", "IDEM-OTHER", "IDEM-CONTENT",
             "IT-MEMBER", "QC-MEMBER-1", "QC-MEMBER-2", "QC-MEMBER-3", "DEADLOCK-TEST",
             "LIVE-OUTAGE", "REDIS-TEST", "OUTAGE-TEST"
     };

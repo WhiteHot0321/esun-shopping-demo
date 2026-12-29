@@ -115,3 +115,5 @@
 | [103-startup-order-and-demo-doc-fixes.md](103-startup-order-and-demo-doc-fixes.md) | 103 — 修正重測發現的 3 個 P3：啟動順序與過時的 demo 文件 |
 | [104-demo-rehearsal-report.md](104-demo-rehearsal-report.md) | 104 — 照 098 腳本彩排完整版與短版（主要操作已驗證，含講解的時間未量；修正 098） |
 | [105-unpaid-order-shipping.md](105-unpaid-order-shipping.md) | 105 — 啟用付款時，未付款的訂單不能出貨 |
+| [106-demo-p3-small-fixes.md](106-demo-p3-small-fixes.md) | 106 — 修正 demo 報告的 6 個小問題（會員編號、庫存、評論、客服文字、登入失效、退款提醒） |
+| [107-order-request-content-check.md](107-order-request-content-check.md) | 107 — 同一個 requestId 換內容再送，回 409 |

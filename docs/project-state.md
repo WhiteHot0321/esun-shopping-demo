@@ -1,9 +1,18 @@
 # Verified project state
 
-Updated: 2026-12-24 (PRs #61, #62 and #59 merged into advanced-v2; advanced-v2 @ `e81a5e2`); 2026-12-23 (PRs #54, #48, #50, #51 and #52 merged into advanced-v2; advanced-v2 @ `e18495f`); 2026-12-21 (task 097 merged as PR #53, merge commit `ea25a27`; the `advanced-v2` run on it, 50821033630, succeeded); 2026-12-13 (PR #47 merged as `294546f` on 2026-12-08; advanced-v2 was `c573ae2` before this update; no open PR); 2026-12-07 (PR #42 task 092 timezone, PR #43 Trivy 12-28, PR #38 RAG R2, PR #45 and PR #46 support follow-ups all merged; advanced-v2 @ `31327c8`; no open PR at this time); 2026-12-05 (task 088 Spring Boot 4 branch merged with advanced-v2 f678fe6, PR #28 merged into advanced-v2 as 63be75e on 2026-12-05); 2026-11-16 (Phase 3.3 closeout PRs #17-#24 merged into advanced-v2; Phase 3.3 still not complete); Phase 4.#3 M0 merged via PR #14
+Updated: 2026-12-29 (tasks 105 to 107; ECPay stage payment test closed by the owner); 2026-12-24 (PRs #61, #62 and #59 merged into advanced-v2; advanced-v2 @ `e81a5e2`); 2026-12-23 (PRs #54, #48, #50, #51 and #52 merged into advanced-v2; advanced-v2 @ `e18495f`); 2026-12-21 (task 097 merged as PR #53, merge commit `ea25a27`; the `advanced-v2` run on it, 50821033630, succeeded); 2026-12-13 (PR #47 merged as `294546f` on 2026-12-08; advanced-v2 was `c573ae2` before this update; no open PR); 2026-12-07 (PR #42 task 092 timezone, PR #43 Trivy 12-28, PR #38 RAG R2, PR #45 and PR #46 support follow-ups all merged; advanced-v2 @ `31327c8`; no open PR at this time); 2026-12-05 (task 088 Spring Boot 4 branch merged with advanced-v2 f678fe6, PR #28 merged into advanced-v2 as 63be75e on 2026-12-05); 2026-11-16 (Phase 3.3 closeout PRs #17-#24 merged into advanced-v2; Phase 3.3 still not complete); Phase 4.#3 M0 merged via PR #14
 Baseline: advanced-v2 @ e81a5e2 (merge of PR #59, 2026-12-24)
 
-## Startup order fixes from the retest (task 103) — 2026-12-24 (branch `claude/fix-103-startup-p3`, on top of `docs/102-full-demo-retest`; not merged)
+## Remaining P3s of the demo report (tasks 105 to 107) — 2026-12-29 (stacked branches `fix/105-unpaid-order-shipping`, `fix/106-demo-p3-small-fixes`, `fix/107-order-request-content-check`; 105 and 107 are **Critical**: order flow)
+
+- **105:** while a payment provider is enabled, `CONFIRMED -> SHIPPED` needs a paid order (409 otherwise, seller and admin). Exempt: `payment.provider=none`, a zero total, orders already shipped.
+- **106:** six small fixes: read-only member id, stock refresh after a cancellation, no moderation on other sellers' reviews, Chinese order statuses in the support chat, one session-expired message, refund note when cancelling a paid order.
+- **107:** a reused `requestId` returns the original order only when items, address and coupon match; otherwise 409. An omitted address is not compared, and cart checkout compares only address and coupon (the cart is empty by then). No migration.
+- Left as they are by owner decision: 099 P3 4 (admin cannot edit sample products), 7 (product management styling), 9 (metrics readable by buyers outside prod).
+
+**ECPay stage payment test: closed, not done** (owner decision, 2026-12-29). A real stage payment and inbound callback were never verified; only automated tests cover them.
+
+## Startup order fixes from the retest (task 103) — 2026-12-24 (branch `claude/fix-103-startup-p3`, merged as PR #64, `b0ba131`, 2026-12-26)
 
 Redis stock counters are now preloaded before the web server accepts requests (they waited for the embedding index, so an early order latched DB-only mode). AI support answers 503 instead of "no information" until the index is built, and `EmbeddingIndexRunner` retries every 60 s when the first pass stored nothing. `098` matches the current demo stack. Backend 466 tests / 0 failures / 1 skipped (sharded, JaCoCo gate not run); replayed live with a fake Ollama; Codex PASS in round 2. Details: `docs/tasks/103-startup-order-and-demo-doc-fixes.md`.
 
@@ -157,7 +166,7 @@ The only unreconciled gap in #2 (order-history overlap with #11 was otherwise co
 
 The owner chose to defer the items below; Phase 3.3 is **closed with these deferred, not fully complete**. Nothing here was verified or implemented.
 
-- **#22:** real ECPay stage payment with an inbound callback recorded (needs stage values in `.env.prod`, currently `PAYMENT_PROVIDER=none`, and the owner completing the payment). The callback route fix is in `0b20f47`; `EcpayPaymentIntegrationTest` 10/10.
+- **#22 (closed without being done, owner decision 2026-12-29):** real ECPay stage payment with an inbound callback recorded (needs stage values in `.env.prod`, currently `PAYMENT_PROVIDER=none`, and the owner completing the payment). The callback route fix is in `0b20f47`; `EcpayPaymentIntegrationTest` 10/10.
 - **#18 B3:** Actions deploy job and Environment approval (no remote host). Local equivalent: `scripts/deploy-tunnel.sh` (`6931ec7`).
 - **#21:** host firewall, SSH policy, TLS renewal, off-host backup and recovery from it (needs a VM and an off-host target).
 - **#20:** public recommendation-endpoint mitigation (~0.5 s DB CPU per call). The short-TTL cache is implemented (071, 2026-10-17); load measured (081, again in 071 on 2026-12-13) and reviewed by Codex on 2026-12-13 (fixes in the 094 #4 PR, not merged). Still not done: rate limiting, which needs a Caddy-level limit and stays deferred.
