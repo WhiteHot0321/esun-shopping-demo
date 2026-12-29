@@ -2,7 +2,7 @@
 
 日期：2026-12-23（Asia/Taipei）。基線：`advanced-v2` @ `1e266f2`。風險 Low（只有文件，沒有改程式碼）。
 
-這份文件由讀程式碼與文件寫成，**寫的時候沒有啟動任何服務**。畫面文字、狀態與計算規則都對照過原始碼；只能靠實際操作確認的部分標「待實測」，集中列在第 7 節。實測結果另見 `099-full-demo-test-report.md`（由另一個 session 撰寫）。
+這份文件由讀程式碼與文件寫成，**寫的時候沒有啟動任何服務**。畫面文字、狀態與計算規則都對照過原始碼；只能靠實際操作確認的部分標「待實測」，集中列在第 7 節。之後照本文彩排過兩個版本，結果與耗時見 [104](104-demo-rehearsal-report.md)；功能測試見 [099](099-full-demo-test-report.md) 與 [102](102-full-demo-retest-report.md)。
 
 **一頁版**
 
@@ -34,13 +34,14 @@ demo 要證明三件事：
 | | 短版（約 5 分鐘） | 完整版（約 19 分鐘） |
 |---|---|---|
 | 步驟 | 0、1、2、3、6、8、10 的精簡版 | 0 到 10 全部 |
-| 視窗 | 賣家、買家、管理員 | 再加買家二與 Swagger |
+| 視窗 | 賣家、買家、管理員 | 再加買家二與一個 PowerShell 視窗 |
+| 事前準備 | 與完整版相同（第 2 節），只是現場不必開 W4 與 PowerShell | 第 2 節全部 |
 
 **短版省略**：搶購最後一件（步驟 4）、重送訂單（步驟 5）、評論與推薦（步驟 7）、AI 客服（步驟 9）。前兩項是最有力的工程證據，所以短版收尾要口頭帶過，並指出有自動測試。
 
 短版時間分配：開場 30 秒 → 上架 40 秒 → 用券下單 60 秒 → 付款失敗再成功 40 秒 → 出貨 30 秒 → 儀表板與停用帳號 60 秒 → 稽核 25 秒 → 收尾 15 秒。
 
-時間都是估計，彩排後再修正（待實測）。
+以上是含講解的預算。彩排量到的純操作時間約為完整版 1 分鐘、短版 35 秒（自動化、每次點擊間隔 0.6 秒，是下限），所以時間主要花在講解。含講解的實際長度要由講者自己計時（待實測）。
 
 ---
 
@@ -52,19 +53,21 @@ demo 要證明三件事：
 
 它預設使用沙盒付款（`PAYMENT_PROVIDER: sandbox`），不需要 override 檔或自己產生金鑰（[100](100-demo-blocking-p2-fixes.md)）。
 
+**每個指令都要帶 `-p esun-demo-show`。** 不帶的話，專案名是預設的 `esun-shopping-demo`：啟動會接上那個名稱底下的舊資料，儀表板數字對不上；重置則會**永久刪除**舊資料。
+
 在 repo 根目錄啟動。**前一天**先跑一次，讓映像建好：
 
 ```powershell
-docker compose -f docker-compose.demo.yml up -d --build
+docker compose -p esun-demo-show -f docker-compose.demo.yml up -d --build
 ```
 
 確認三個服務都在執行，且 mysql、backend 顯示 healthy：
 
 ```powershell
-docker compose -f docker-compose.demo.yml ps
+docker compose -p esun-demo-show -f docker-compose.demo.yml ps
 ```
 
-全新的資料庫已實測能啟動並走完沙盒付款（[102](102-full-demo-retest-report.md)）。README 寫約 3 分鐘，但第一次建置要下載依賴並編譯 Caddy，可能更久（待實測）。
+全新的資料庫已實測能啟動並走完沙盒付款（[102](102-full-demo-retest-report.md)）。有建置快取時約 46 秒（[104](104-demo-rehearsal-report.md)）。README 寫約 3 分鐘，但沒有快取的第一次建置要下載依賴並編譯 Caddy，可能更久（待實測）。
 
 | 項目 | 網址 |
 |---|---|
@@ -98,10 +101,10 @@ docker compose -f docker-compose.demo.yml ps
 2. 把管理員帳號升級。密碼由容器內的環境變數提供，不會出現在指令裡：
 
    ```powershell
-   "UPDATE member SET role='ADMIN', token_version=token_version+1 WHERE email='demo-admin@example.com'; SELECT ROW_COUNT();" | docker compose -f docker-compose.demo.yml exec -T mysql sh -c 'MYSQL_PWD=$MYSQL_ROOT_PASSWORD exec mysql -uroot esun_shop'
+   "UPDATE member SET role='ADMIN', token_version=token_version+1 WHERE email='demo-admin@example.com'; SELECT ROW_COUNT();" | docker compose -p esun-demo-show -f docker-compose.demo.yml exec -T mysql sh -c 'MYSQL_PWD=$MYSQL_ROOT_PASSWORD exec mysql -uroot esun_shop'
    ```
 
-   應該顯示 `1`。引號與管線傳遞已用替代 shell 驗證，對真實容器執行待實測。
+   應該顯示 `1`。已對真實容器實測（[104](104-demo-rehearsal-report.md)）。
 3. W3 重新登入。角色寫在 JWT 裡，不重新登入不會生效。上方應出現「營運儀表板、優惠券管理、會員管理、稽核日誌」。
 4. W3 進「會員管理」，把 `demo-seller@example.com` 改為「賣家」。W1 重新登入，應出現「我的商品管理」與「訂單管理」。
 
@@ -119,9 +122,25 @@ docker compose -f docker-compose.demo.yml ps
 | 4 | W3 管理員 | 優惠券 `DEMO10`：百分比 10、上限 200、最低消費 1000、總量 10、每人 3 次，開始時間填昨天，到期填下個月 | 用券下單 |
 | 5 | W2、W4、買家三 | 各新增一筆收件地址，**勾選「設為預設地址」**，全部用假資料 | 結帳必填；步驟 5 靠預設地址 |
 | 6 | W4 與買家三 | 各下一張訂單：`S001` × 1 加 `S002` × 1，並用沙盒付款成功 | 推薦需要至少 2 位不同買家 |
-| 7 | Swagger | 用 W2 的帳號登入取得 token，按 Authorize 貼上 | 步驟 5。事先做，避免當場露出密碼 |
+| 7 | PowerShell | 執行下面的「步驟 5 準備」 | 重送訂單示範 |
 
 `S010` 旅行保溫瓶（890，庫存 10）**留到現場上架**，不要先建。
+
+**步驟 5 準備**（不要投影）。開一個新的 PowerShell 視窗貼上，在跳出的視窗輸入 W2 買家的密碼。密碼與 token 只留在這個視窗的變數裡，不會印出來：
+
+```powershell
+$cred = Get-Credential demo-buyer@example.com
+$api = 'http://localhost:8081/api'
+$login = @{ email = $cred.UserName; password = $cred.GetNetworkCredential().Password } | ConvertTo-Json
+$auth = @{ Authorization = 'Bearer ' + (Invoke-RestMethod "$api/auth/login" -Method Post -ContentType 'application/json' -Body $login).data.token }
+$order = @{ requestId = [guid]::NewGuid().ToString(); items = @(@{ productId = 'S002'; quantity = 1 }) } | ConvertTo-Json
+Remove-Variable cred, login
+Clear-Host
+```
+
+token 效期 1 小時，過期就重貼一次。投影時不要輸入 `$auth`，它會印出 token。
+
+**不要在投影時用 Swagger 登入、授權或按 Execute**：實測按 Execute 後，畫面的 curl 指令會顯示完整 token；用它呼叫登入，還會顯示密碼（[104](104-demo-rehearsal-report.md)）。要介紹 API 時，只瀏覽 Swagger 的清單就好。
 
 商品名稱可以使用 `'`、`"`、`<`、`>`，畫面會照原樣顯示（[101](101-demo-p2-auth-review-fixes.md)）。
 
@@ -130,10 +149,10 @@ docker compose -f docker-compose.demo.yml ps
 清空資料庫與上傳的圖片，**無法復原**：
 
 ```powershell
-docker compose -f docker-compose.demo.yml down -v
+docker compose -p esun-demo-show -f docker-compose.demo.yml down -v
 ```
 
-然後重做 2.1 的啟動與 2.3、2.4。compose 專案名固定為 `esun-shopping-demo`，同一台機器只能有一份，所以執行前先確認沒有別人正在用。
+然後重做 2.1 的啟動與 2.3、2.4。執行前確認指令裡有 `-p esun-demo-show`。連接埠 8080／8081 同時只能給一份堆疊使用，若被占用，先停掉另一份。
 
 不想重置時，彩排後改用新的商品編號（例如 `S011`），並替 `S003` 補貨 1 件。已下架的商品編號也不能重複使用。
 
@@ -193,16 +212,16 @@ docker compose -f docker-compose.demo.yml down -v
 
 ### 步驟 5：同一筆訂單送兩次（1.5 分鐘）
 
-- **誰／操作**：Swagger（已用 W2 身分授權）。`POST /api/orders` 貼上下面內容，**按兩次 Execute**。`requestId` 用 `[guid]::NewGuid().ToString()` 事先產生，必須小寫。
+- **誰／操作**：切到已完成「步驟 5 準備」的 PowerShell 視窗。先輸入 `$order` 讓觀眾看到內容，再貼上：
 
-  ```json
-  {
-    "requestId": "換成事先產生的 UUID",
-    "items": [{ "productId": "S002", "quantity": 1 }]
+  ```powershell
+  1..2 | ForEach-Object {
+    $r = Invoke-WebRequest "$api/orders" -Method Post -Headers $auth -ContentType 'application/json' -Body $order -UseBasicParsing
+    "第 $_ 次：HTTP $($r.StatusCode)，orderId = $(($r.Content | ConvertFrom-Json).data.orderId)"
   }
   ```
 
-- **觀眾看到**：兩次都是 200，`orderId` 相同。回商城重新整理，`S002` 庫存只少 1。
+- **觀眾看到**：兩次都是 200，`orderId` 相同。回商城重新整理，`S002` 庫存只少 1（28 → 27）。
 - **說**：「網路逾時後重送很正常。同一次結帳用同一個識別碼，伺服器就認得它已經處理過。」
 - **工程重點**：
   - `requestId` 是資料表主鍵，和訂單在同一個交易寫入；交易失敗時識別碼也一起取消，可以重試。
@@ -232,11 +251,12 @@ docker compose -f docker-compose.demo.yml down -v
 - **誰／操作**：W3 管理員。
   1. 「營運儀表板」，按「重新整理」。
   2. 「會員管理」，把 `demo-buyer2@example.com` 停用。
-  3. 切到 W4，按「我的訂單」。短版沒有開 W4，改為停用 W2 的買家。
+  3. 切到 W4，按「我的訂單」。
   4. 回 W3 重新啟用該帳號，再開「稽核日誌」。
+- **短版差異**：沒有 W4，第 2 點改為停用 `demo-buyer@example.com`，第 3 點改用 W2。W2 的「我的訂單」在步驟 6 已經打開，再按一次只會把它關起來，不會登出；要**關閉後再打開**才會送出請求。
 - **觀眾看到**：
-  - 儀表板有今日訂單、營收、付款失敗 1 筆、低庫存 `S003`（剩 0）與 `P001`（剩 5）；Redis 顯示「未啟用」。
-  - W4 立刻被登出，提示「登入已失效，請重新登入」；再登入會顯示「此帳號已停用，請聯絡管理員」。
+  - 儀表板有今日訂單、營收、付款失敗 1 筆、低庫存 `S003`（完整版剩 0，短版剩 1）與 `P001`（剩 5）；Redis 顯示「未啟用」。
+  - W4（短版是 W2）立刻被登出，提示「登入已失效，請重新登入」；再登入會顯示「此帳號已停用，請聯絡管理員」。
   - 稽核列出誰、何時、改了什麼，以及變更前後的值。
 - **說**：「JWT 原本發出去就收不回來。這裡每個請求都核對版本號，所以停用立刻生效，不必等 token 過期。」
 - **工程重點**：
@@ -244,14 +264,17 @@ docker compose -f docker-compose.demo.yml down -v
   - 儀表板快取 15 秒。加索引時發現付款更新會因此死鎖，已修正並加上回歸測試。依據：[095](095-phase4-5-ops-dashboard.md)、[096](096-ops-dashboard-indexes.md)。
   - 稽核涵蓋商品、訂單狀態、評論審核、優惠券與會員。**付款和登入不在稽核範圍內**，付款紀錄在 `payment` 資料表。
 
-儀表板數字對照（由查詢邏輯推算，待實測）。條件是資料庫在 demo 當天建立、2.4 已完成、步驟 1 到 6 照做：
+儀表板數字對照（兩個版本都已實測，[104](104-demo-rehearsal-report.md)）。條件是資料庫在 demo 當天建立、2.4 已完成，並照該版本做完步驟 6 以前的步驟：
 
-| 指標 | 準備完成後 | 步驟 6 之後 |
-|---|---|---|
-| 今日訂單數 | 5 | 8 |
-| 今日營收 | NT$103,700 | NT$105,590 |
-| 待付款訂單 | 1 | 3 |
-| 今日付款失敗 | 0 | 1 |
+| 指標 | 準備完成後 | 完整版 | 短版 |
+|---|---|---|---|
+| 今日訂單數 | 5 | 8 | 6 |
+| 今日營收 | NT$103,700 | NT$105,590 | NT$105,590 |
+| 待付款訂單 | 1 | 3 | 1 |
+| 今日付款失敗 | 0 | 1 | 1 |
+| `S003` 庫存 | 1 | 0 | 1 |
+
+短版少了步驟 4、5 的兩張未付款訂單，所以訂單數與待付款各少 2，營收相同。檢查清單那張先建立再取消的訂單不影響這些數字。
 
 初始的 3 筆舊訂單會用「建立資料庫的時間」當成訂單時間。資料庫若是前一天建立的，今日訂單數與營收不會包含它們。
 
@@ -270,7 +293,7 @@ docker compose -f docker-compose.demo.yml down -v
 
 ### 選做：取消已付款的訂單（1 分鐘）
 
-W4 把步驟 4 的 `S003` 訂單付款成功，再按「取消訂單」。儀表板的「待退款」變 1，`S003` 庫存回到 1。說明：系統只**標記**待退款，不會自動退款。要做的話放在步驟 8 之前，上表的步驟 6 數字也會跟著改變。
+W4 把步驟 4 的 `S003` 訂單付款成功，再按「取消訂單」。儀表板的「待退款」變 1，`S003` 庫存回到 1（完整版的今日訂單變 7、待付款變 2，營收不變）。說明：系統只**標記**待退款，不會自動退款。要做的話放在步驟 8 之前（步驟 8 會停用這個帳號），上表的數字也會跟著改變。
 
 ---
 
@@ -303,7 +326,7 @@ W4 把步驟 4 的 `S003` 訂單付款成功，再按「取消訂單」。儀表
    再用兩個檔案啟動：
 
    ```powershell
-   docker compose -f docker-compose.demo.yml -f "$HOME\esun-demo.override.yml" up -d --build
+   docker compose -p esun-demo-show -f docker-compose.demo.yml -f "$HOME\esun-demo.override.yml" up -d --build
    ```
 
    容器連到本機 Ollama 已實測可行。第一次啟動要建立索引（實測約 13 秒），完成前客服會回覆暫時無法使用（[103](103-startup-order-and-demo-doc-fixes.md)）。GPU 要空著，否則會超過 30 秒逾時。開啟後，上架商品也會同步呼叫模型，步驟 1 可能變慢，所以先問一題暖機。
@@ -316,7 +339,7 @@ W4 把步驟 4 的 `S003` 訂單付款成功，再按「取消訂單」。儀表
 
 | 風險 | 徵兆 | 備案 |
 |---|---|---|
-| 登入過期 | 突然被登出。token 效期只有 1 小時 | 開始前 10 分鐘全部重新登入，Swagger 也重新授權 |
+| 登入過期 | 突然被登出。token 效期只有 1 小時 | 開始前 10 分鐘全部重新登入，並重做「步驟 5 準備」 |
 | 視窗身分混淆 | 畫面帳號與看到的資料不一致 | 嚴格照 2.2 分視窗；重新整理頁面並重新登入 |
 | 按付款出現「目前未開放線上付款」 | 啟動了別的 compose 檔 | 用 2.1 的指令重新執行 `up -d` |
 | 訂單或庫存沒更新 | 切換視窗後看到舊資料 | 訂單：關閉再打開面板。商品：按「重新整理」。賣家表格：按「重新載入」 |
@@ -350,31 +373,27 @@ W4 把步驟 4 的 `S003` 訂單付款成功，再按「取消訂單」。儀表
 **開始前 30 分鐘**
 
 - [ ] 用 2.1 的指令啟動（要展示 AI 客服時才加第二個 `-f`）
-- [ ] 後端狀態 healthy，商城與 Swagger 都打得開
+- [ ] 後端狀態 healthy，商城打得開，儀表板符合「準備完成後」那一欄
 - [ ] 2.3、2.4 的帳號與資料齊全，`S010` 還沒建立，`S003` 庫存是 1
 - [ ] 用買家二隨便建一張訂單，確認「前往付款」會出現沙盒面板，再取消該訂單
 
 **開始前 10 分鐘**
 
 - [ ] 四個視窗重新登入，帳號與 2.2 相符
-- [ ] Swagger 已重新授權，`requestId` 已產生
+- [ ] （完整版）已重做「步驟 5 準備」，PowerShell 畫面是空的
 - [ ] 買家購物車清空，收件地址已選好
 - [ ] 記下儀表板目前的數字，現場只講變化量
 - [ ] 確認 Tailscale Funnel 是關閉的
 - [ ] 關掉通知、密碼管理員彈窗與無關分頁，瀏覽器放大到 125%
-- [ ] 畫面上沒有 `.env`、後端日誌或密碼
+- [ ] 畫面上沒有 `.env`、後端日誌、密碼或 token，也沒有登入過的 Swagger 分頁
 
 ---
 
 ## 7. 待實測
 
-[102](102-full-demo-retest-report.md) 已實測 demo 啟動與沙盒付款、搶購的畫面訊息，以及容器連到本機 Ollama。其餘如下：
+原本的 9 項中，7 項已由 [102](102-full-demo-retest-report.md) 與 [104](104-demo-rehearsal-report.md) 實測。剩下：
 
 | # | 項目 | 為什麼還不能確定 |
 |---|---|---|
-| 2 | 第一次建置需要多久 | 沒有建置 |
-| 3 | 2.3 升級管理員的指令對真實容器有效 | 只用替代 shell 驗證引號與管線 |
-| 5 | Swagger 送兩次的結果與庫存變化 | 有整合測試，但沒在 Swagger 操作 |
-| 6 | 儀表板對照表的數字 | 由 SQL 與初始資料推算 |
-| 7 | 沒有 Ollama 時，上架商品會不會變慢 | 程式會略過索引失敗；連線應立即被拒，但沒有量過 |
-| 9 | 各步驟與總時間 | 估計值，需要彩排 |
+| 2 | 沒有快取的第一次建置需要多久 | 這台機器已有建置快取，只量到 46 秒 |
+| 9 | 含講解的總時間 | 只量到操作時間，要由講者自己講一遍 |
