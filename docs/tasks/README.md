@@ -118,3 +118,4 @@
 | [106-demo-p3-small-fixes.md](106-demo-p3-small-fixes.md) | 106 — 修正 demo 報告的 6 個小問題（會員編號、庫存、評論、客服文字、登入失效、退款提醒） |
 | [107-order-request-content-check.md](107-order-request-content-check.md) | 107 — 同一個 requestId 換內容再送，回 409 |
 | [108-demo-remaining-tests-report.md](108-demo-remaining-tests-report.md) | 108 — 補測 098 剩下的項目（兩個版本連續走完、不重置路徑、第一次建置時間；講解時間仍待講者計時） |
+| [109-demo-nextday-ollama-report.md](109-demo-nextday-ollama-report.md) | 109 — 真的跨午夜再 demo，以及接上 Ollama 的 AI 客服（都可行；發現客服庫存過期、新增地址死鎖兩個缺陷） |
