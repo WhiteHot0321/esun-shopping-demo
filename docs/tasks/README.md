@@ -117,3 +117,4 @@
 | [105-unpaid-order-shipping.md](105-unpaid-order-shipping.md) | 105 — 啟用付款時，未付款的訂單不能出貨 |
 | [106-demo-p3-small-fixes.md](106-demo-p3-small-fixes.md) | 106 — 修正 demo 報告的 6 個小問題（會員編號、庫存、評論、客服文字、登入失效、退款提醒） |
 | [107-order-request-content-check.md](107-order-request-content-check.md) | 107 — 同一個 requestId 換內容再送，回 409 |
+| [108-demo-remaining-tests-report.md](108-demo-remaining-tests-report.md) | 108 — 補測 098 剩下的項目（兩個版本連續走完、不重置路徑、第一次建置時間；講解時間仍待講者計時） |
