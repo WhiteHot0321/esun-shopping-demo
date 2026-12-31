@@ -2,12 +2,14 @@ package com.esun.shop;
 
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
+import org.springframework.core.Ordered;
 import org.springframework.retry.annotation.EnableRetry;
 
 import java.util.TimeZone;
 
 @SpringBootApplication
-@EnableRetry
+// Outside @Transactional (lowest precedence) when a method has both: every attempt needs its own transaction.
+@EnableRetry(order = Ordered.LOWEST_PRECEDENCE - 1)
 @org.springframework.scheduling.annotation.EnableScheduling
 public class EsunShoppingApplication {
     /** Project convention (task 092): database, JVM and JDBC are all Asia/Taipei. */
