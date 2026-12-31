@@ -23,6 +23,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.http.HttpStatus;
 
+import java.math.BigDecimal;
 import java.util.List;
 import java.util.Map;
 
@@ -74,9 +75,7 @@ class SupportServiceTest {
     void answer_returnsLlmAnswerWithMatchedSources() {
         SearchResult productMatch = new SearchResult("product", "P001", "防水登山鞋", 0.91);
         when(retrievalService.search("有防水的商品嗎？", 4)).thenReturn(List.of(productMatch));
-        Product product = new Product();
-        product.setProductName("防水登山鞋");
-        when(productRepository.findById("P001")).thenReturn(product);
+        when(productRepository.findByIds(List.of("P001"))).thenReturn(List.of(product("P001", "防水登山鞋", "2500", 3)));
         when(llmClient.chat(anyString(), anyString())).thenReturn("有的，防水登山鞋現在有現貨。");
 
         SupportAnswer result = supportService.answer("有防水的商品嗎？");
@@ -85,6 +84,76 @@ class SupportServiceTest {
         assertThat(result.getSources()).hasSize(1);
         assertThat(result.getSources().get(0).getTitle()).isEqualTo("防水登山鞋");
         assertThat(result.getSources().get(0).getSimilarity()).isEqualTo(0.91);
+    }
+
+    // ---- task 110: price and stock come from the database, not from the indexed text ----
+
+    @Test
+    void anonymousPromptUsesTheCurrentPriceAndStockInsteadOfTheIndexedText() {
+        when(retrievalService.search("馬克杯還有貨嗎？", 4)).thenReturn(List.of(
+                new SearchResult("product", "S003", "商品名稱：限量馬克杯；價格：NT$600.00；庫存：1 件", 0.9)));
+        when(productRepository.findByIds(List.of("S003")))
+                .thenReturn(List.of(product("S003", "限量馬克杯", "550.00", 0)));
+        when(llmClient.chat(anyString(), anyString())).thenReturn("a");
+
+        supportService.answer("馬克杯還有貨嗎？");
+
+        ArgumentCaptor<String> prompt = ArgumentCaptor.forClass(String.class);
+        verify(llmClient).chat(prompt.capture(), eq("馬克杯還有貨嗎？"));
+        assertThat(prompt.getValue()).contains("- 商品名稱：限量馬克杯；價格：NT$550.00；庫存：0 件")
+                .doesNotContain("庫存：1 件", "NT$600.00");
+    }
+
+    @Test
+    void memberPromptUsesTheCurrentPriceAndStockInsteadOfTheIndexedText() {
+        when(retrievalService.search("馬克杯還有貨嗎？", 4)).thenReturn(List.of(
+                new SearchResult("product", "S003", "商品名稱：限量馬克杯；價格：NT$600.00；庫存：1 件", 0.9)));
+        when(productRepository.findByIds(List.of("S003")))
+                .thenReturn(List.of(product("S003", "限量馬克杯", "550.00", 0)));
+        when(orderTools.specs()).thenReturn(SPECS);
+        when(llmClient.chatWithTools(any(), any())).thenReturn(new ChatResult("a", List.of()));
+
+        supportService.answer("馬克杯還有貨嗎？", "me@example.com");
+
+        ArgumentCaptor<List<ChatMessage>> messages = messagesCaptor();
+        verify(llmClient).chatWithTools(messages.capture(), eq(SPECS));
+        assertThat(messages.getValue().get(0).content())
+                .contains("- 商品名稱：限量馬克杯；價格：NT$550.00；庫存：0 件")
+                .doesNotContain("庫存：1 件", "NT$600.00");
+    }
+
+    @Test
+    void delistedProductIsLeftOutOfThePromptAndTheSources() {
+        when(retrievalService.search(anyString(), anyInt())).thenReturn(List.of(
+                new SearchResult("product", "GONE", "商品名稱：已下架的杯子；價格：NT$600.00；庫存：5 件", 0.9),
+                new SearchResult("policy", "removed-9", "政策內容", 0.8),
+                new SearchResult("product", "P001", "商品名稱：防水登山鞋；價格：NT$2500；庫存：9 件", 0.7)));
+        // Like the real query, only products that are still listed come back.
+        when(productRepository.findByIds(List.of("GONE", "P001")))
+                .thenReturn(List.of(product("P001", "防水登山鞋", "2500", 3)));
+        when(llmClient.chat(anyString(), anyString())).thenReturn("a");
+
+        SupportAnswer result = supportService.answer("杯子還有嗎？");
+
+        ArgumentCaptor<String> prompt = ArgumentCaptor.forClass(String.class);
+        verify(llmClient).chat(prompt.capture(), anyString());
+        assertThat(prompt.getValue()).doesNotContain("已下架的杯子")
+                .contains("- 政策內容\n- 商品名稱：防水登山鞋；價格：NT$2500；庫存：3 件");
+        assertThat(result.getSources()).extracting(SourceInfo::getSourceId).containsExactly("removed-9", "P001");
+    }
+
+    @Test
+    void onlyDelistedProductsFound_promptSaysNothingWasFound() {
+        when(retrievalService.search(anyString(), anyInt())).thenReturn(List.of(
+                new SearchResult("product", "GONE", "商品名稱：已下架的杯子；價格：NT$600.00；庫存：5 件", 0.9)));
+        when(productRepository.findByIds(List.of("GONE"))).thenReturn(List.of());
+        when(llmClient.chat(anyString(), anyString())).thenReturn("a");
+
+        assertThat(supportService.answer("杯子還有嗎？").getSources()).isEmpty();
+
+        ArgumentCaptor<String> prompt = ArgumentCaptor.forClass(String.class);
+        verify(llmClient).chat(prompt.capture(), anyString());
+        assertThat(prompt.getValue()).contains("（沒有找到相關資料）").doesNotContain("已下架的杯子");
     }
 
     @Test
@@ -266,6 +335,15 @@ class SupportServiceTest {
     void toolRoundLimitAboveTheDesignCapIsRejected() {
         assertThatThrownBy(() -> new SupportService(retrievalService, llmClient, productRepository, faqRepository,
                 new PolicyCorpus(), orderTools, 4, 3)).isInstanceOf(IllegalArgumentException.class);
+    }
+
+    private static Product product(String id, String name, String price, int quantity) {
+        Product product = new Product();
+        product.setProductId(id);
+        product.setProductName(name);
+        product.setPrice(new BigDecimal(price));
+        product.setQuantity(quantity);
+        return product;
     }
 
     @SuppressWarnings({"unchecked", "rawtypes"})
