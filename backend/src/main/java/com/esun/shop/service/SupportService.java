@@ -5,6 +5,7 @@ import com.esun.shop.dto.SupportAnswer;
 import com.esun.shop.exception.BusinessException;
 import com.esun.shop.llm.ChatMessage;
 import com.esun.shop.llm.ChatResult;
+import com.esun.shop.llm.IndexableDoc;
 import com.esun.shop.llm.LlmClient;
 import com.esun.shop.llm.LlmException;
 import com.esun.shop.llm.PolicyCorpus;
@@ -21,6 +22,8 @@ import org.springframework.stereotype.Service;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 
 @Service
@@ -59,6 +62,7 @@ public class SupportService {
             回答訂單問題時只陳述工具回傳與參考資料中的事實；使用者沒有問時，不要補充後果、期限或要他付款、取消等建議。
             """;
 
+    private static final String PRODUCT_SOURCE_TYPE = "product";
     static final String TOOL_LIMIT_FALLBACK = "抱歉，這個問題需要查詢的資料較多，請到「我的訂單」頁面查看，或換個方式再問一次。";
     /** Tool calls run per round; further calls in that round are dropped (neither run nor replayed to the model). */
     static final int MAX_TOOL_CALLS_PER_ROUND = 3;
@@ -106,10 +110,15 @@ public class SupportService {
      */
     public SupportAnswer answer(String question, String memberId) {
         List<SearchResult> results;
+        Map<String, Product> products;
         String answer;
         try {
-            results = retrievalService.search(question, topK);
-            String context = buildContext(results);
+            List<SearchResult> found = retrievalService.search(question, topK);
+            products = findListedProducts(found);
+            results = found.stream()
+                    .filter(r -> !isProduct(r) || products.containsKey(r.sourceId()))
+                    .toList();
+            String context = buildContext(results, products);
             if (memberId == null || memberId.isBlank()) {
                 answer = llmClient.chat(SYSTEM_PROMPT_TEMPLATE.formatted(ANONYMOUS_ORDER_NOTE, context), question);
             } else {
@@ -121,7 +130,7 @@ public class SupportService {
         }
 
         List<SourceInfo> sources = results.stream()
-                .map(this::toSourceInfo)
+                .map(r -> toSourceInfo(r, products))
                 .collect(Collectors.toList());
         return new SupportAnswer(answer, sources);
     }
@@ -154,21 +163,41 @@ public class SupportService {
         return last.content().isBlank() ? TOOL_LIMIT_FALLBACK : last.content();
     }
 
-    private String buildContext(List<SearchResult> results) {
+    /**
+     * The retrieved products as they are in the database now, by id. The index is only used to find them: orders and
+     * cancellations change the stock without re-indexing (that would make them wait for the model), so the indexed
+     * text can be out of date (task 110). A delisted product is missing here and is left out of the answer.
+     */
+    private Map<String, Product> findListedProducts(List<SearchResult> results) {
+        List<String> ids = results.stream().filter(SupportService::isProduct).map(SearchResult::sourceId).toList();
+        return ids.isEmpty() ? Map.of() : productRepository.findByIds(ids).stream()
+                .collect(Collectors.toMap(Product::getProductId, Function.identity()));
+    }
+
+    private static boolean isProduct(SearchResult result) {
+        return PRODUCT_SOURCE_TYPE.equals(result.sourceType());
+    }
+
+    private static String currentContent(SearchResult result, Map<String, Product> products) {
+        if (!isProduct(result)) {
+            return result.content();
+        }
+        Product product = products.get(result.sourceId());
+        return IndexableDoc.productContent(product.getProductName(), product.getPrice(), product.getQuantity());
+    }
+
+    private String buildContext(List<SearchResult> results, Map<String, Product> products) {
         if (results.isEmpty()) {
             return "（沒有找到相關資料）";
         }
         return results.stream()
-                .map(r -> "- " + r.content())
+                .map(r -> "- " + currentContent(r, products))
                 .collect(Collectors.joining("\n"));
     }
 
-    private SourceInfo toSourceInfo(SearchResult result) {
+    private SourceInfo toSourceInfo(SearchResult result, Map<String, Product> products) {
         String title = switch (result.sourceType()) {
-            case "product" -> {
-                Product product = productRepository.findById(result.sourceId());
-                yield product != null ? product.getProductName() : result.sourceId();
-            }
+            case PRODUCT_SOURCE_TYPE -> products.get(result.sourceId()).getProductName();
             case "faq" -> {
                 Faq faq = faqRepository.findById(Long.valueOf(result.sourceId()));
                 yield faq != null ? faq.getQuestion() : result.sourceId();

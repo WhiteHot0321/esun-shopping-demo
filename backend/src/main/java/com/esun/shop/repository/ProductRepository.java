@@ -193,9 +193,7 @@ public class ProductRepository {
     }
 
     private IndexableDoc toIndexableDoc(ResultSet rs) throws SQLException {
-        String content = "商品名稱：%s；價格：NT$%s；庫存：%d 件".formatted(
-                rs.getString("product_name"),
-                rs.getBigDecimal("price").toPlainString(),
+        String content = IndexableDoc.productContent(rs.getString("product_name"), rs.getBigDecimal("price"),
                 rs.getInt("quantity"));
         return new IndexableDoc(
                 "product",

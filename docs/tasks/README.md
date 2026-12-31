@@ -119,4 +119,5 @@
 | [107-order-request-content-check.md](107-order-request-content-check.md) | 107 — 同一個 requestId 換內容再送，回 409 |
 | [108-demo-remaining-tests-report.md](108-demo-remaining-tests-report.md) | 108 — 補測 098 剩下的項目（兩個版本連續走完、不重置路徑、第一次建置時間；講解時間仍待講者計時） |
 | [109-demo-nextday-ollama-report.md](109-demo-nextday-ollama-report.md) | 109 — 真的跨午夜再 demo，以及接上 Ollama 的 AI 客服（都可行；發現客服庫存過期、新增地址死鎖兩個缺陷） |
+| [110-support-live-stock.md](110-support-live-stock.md) | 110 — AI 客服改用資料庫目前的價格與庫存（修正 109 的缺陷 1） |
 | [111-address-deadlock.md](111-address-deadlock.md) | 111 — 多個新會員同時新增第一筆收件地址不再死鎖（109 的缺陷 2） |
