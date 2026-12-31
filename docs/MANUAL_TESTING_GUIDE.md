@@ -24,7 +24,7 @@
 | Docker Desktop | 最新 | 執行 MySQL、Redis、Ollama |
 | Java（JDK） | 17 以上 | `backend/pom.xml` 的 `java.version` 是 17 |
 | Maven | 3.9 | 要自行安裝，專案沒有附 Maven Wrapper；版本與 `backend/Dockerfile` 相同 |
-| Node.js | 20 或 22 以上 | CI 使用 20 |
+| Node.js | 24.x，24.15 以上（或 22.x，22.22.2 以上） | CI 與前端映像使用 24；Node 20 已停止維護，`npm ci` 會出現 `EBADENGINE` 警告 |
 | Git Bash | 隨 Git for Windows | 標示 `bash` 的指令在這裡執行 |
 | k6、Python 3（可選） | — | 只有第七步需要 |
 

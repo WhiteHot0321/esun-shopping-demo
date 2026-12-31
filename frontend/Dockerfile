@@ -1,7 +1,7 @@
 # Production frontend image: builds the Vite SPA, then serves it (and reverse-proxies
 # /api and /uploads to the backend) from the same Caddy container that terminates HTTPS.
 # This is the only container that publishes ports in docker-compose.prod.yml.
-FROM node:20-alpine AS build
+FROM node:24-alpine AS build
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci
