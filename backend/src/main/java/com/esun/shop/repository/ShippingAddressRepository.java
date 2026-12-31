@@ -28,6 +28,15 @@ public class ShippingAddressRepository {
         this.jdbcTemplate = jdbcTemplate;
     }
 
+    /**
+     * Row lock on the member; must be the first statement of the transaction, so that every later plain read sees what
+     * the previous holder committed. All address-book writes and cart checkout queue here per member.
+     */
+    public Long lockMember(String email) {
+        return jdbcTemplate.query("SELECT id FROM member WHERE email = ? FOR UPDATE",
+                (rs, rowNum) -> rs.getLong(1), email).stream().findFirst().orElse(null);
+    }
+
     public List<ShippingAddress> findAllByMemberEmail(String email) {
         return jdbcTemplate.query("""
                 SELECT a.id, a.label, a.receiver_name, a.phone, a.postal_code, a.address, a.is_default
@@ -90,11 +99,12 @@ public class ShippingAddressRepository {
                 """, label, receiverName, phone, postalCode, address, id, email);
     }
 
-    public int clearDefault(String email) {
-        return jdbcTemplate.update("""
-                UPDATE shipping_address a JOIN member m ON m.id = a.member_id
-                SET a.is_default = FALSE WHERE m.email = ? AND a.is_default = TRUE
-                """, email);
+    /**
+     * By primary key on purpose: finding the row by member would scan idx_shipping_address_member and lock the gap
+     * after the member's entries, where other members insert, and two such transactions deadlock (task 111).
+     */
+    public int clearDefault(long id) {
+        return jdbcTemplate.update("UPDATE shipping_address SET is_default = FALSE WHERE id = ?", id);
     }
 
     public int markDefault(long id, String email) {
