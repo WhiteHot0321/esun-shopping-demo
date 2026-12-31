@@ -58,11 +58,13 @@ class ShippingAddressConcurrencyIntegrationTest extends AbstractMySqlIntegration
     @AfterEach
     void cleanUp() throws Exception {
         pool.shutdownNow();
-        assertThat(pool.awaitTermination(30, TimeUnit.SECONDS)).isTrue();
+        // Longer than innodb_lock_wait_timeout (50 s), so even a stuck request has let go of its locks before the deletes.
+        boolean finished = pool.awaitTermination(60, TimeUnit.SECONDS);
         for (long id : members) {
             jdbc.update("DELETE FROM shipping_address WHERE member_id = ?", id);
             jdbc.update("DELETE FROM member WHERE id = ?", id);
         }
+        assertThat(finished).isTrue();
     }
 
     /** The demo defect: these members are the newest, so all their inserts go to the same gap at the index tail. */
@@ -142,7 +144,7 @@ class ShippingAddressConcurrencyIntegrationTest extends AbstractMySqlIntegration
                 statement.executeQuery("SELECT id FROM shipping_address WHERE id = " + chosen + " FOR UPDATE").close();
                 Future<Integer> request = pool.submit(
                         () -> send(m, post("/api/member/addresses/{id}/set-default", chosen)));
-                await().atMost(Duration.ofSeconds(20)).until(() -> waitingTransactions(observer) == 1);
+                await().atMost(Duration.ofSeconds(20)).until(() -> queuedBehind(rival, observer) == 1);
                 statement.executeQuery("SELECT id FROM shipping_address WHERE id = " + current + " FOR UPDATE").close();
                 rival.rollback();
 
@@ -190,10 +192,13 @@ class ShippingAddressConcurrencyIntegrationTest extends AbstractMySqlIntegration
             List<Future<Integer>> running = new ArrayList<>();
             try {
                 for (Callable<Integer> request : requests) running.add(pool.submit(request));
-                // InnoDB may already have killed a request as a deadlock victim; it is then done instead of waiting.
                 await().atMost(Duration.ofSeconds(20)).until(() ->
-                        waitingTransactions(observer) + running.stream().filter(Future::isDone).count()
+                        queuedBehind(blocker, observer) + running.stream().filter(Future::isDone).count()
                                 >= requests.size());
+                // Done this early is only possible as a deadlock victim; a success would mean it never had to queue.
+                for (Future<Integer> request : running) {
+                    if (request.isDone()) assertThat(request.get()).as("finished without queueing").isNotEqualTo(200);
+                }
             } finally {
                 blocker.rollback();
             }
@@ -203,12 +208,27 @@ class ShippingAddressConcurrencyIntegrationTest extends AbstractMySqlIntegration
         }
     }
 
-    /** Any wait counts: a request may queue behind another request instead of behind the blocker itself. */
-    private static int waitingTransactions(Connection observer) throws Exception {
-        try (var statement = observer.createStatement(); var result = statement.executeQuery(
-                "SELECT COUNT(DISTINCT REQUESTING_ENGINE_TRANSACTION_ID) FROM performance_schema.data_lock_waits")) {
+    /** Transactions waiting for the blocker, directly or behind another request that is waiting for it. */
+    private static int queuedBehind(Connection blocker, Connection observer) throws Exception {
+        long blockerId;
+        try (var statement = blocker.createStatement(); var result = statement.executeQuery("SELECT CONNECTION_ID()")) {
             result.next();
-            return result.getInt(1);
+            blockerId = result.getLong(1);
+        }
+        try (var statement = observer.prepareStatement("""
+                WITH RECURSIVE queue (trx) AS (
+                    SELECT trx_id FROM information_schema.INNODB_TRX WHERE trx_mysql_thread_id = ?
+                    UNION
+                    SELECT w.REQUESTING_ENGINE_TRANSACTION_ID
+                    FROM performance_schema.data_lock_waits w JOIN queue q ON w.BLOCKING_ENGINE_TRANSACTION_ID = q.trx
+                )
+                SELECT COUNT(*) - 1 FROM queue
+                """)) {
+            statement.setLong(1, blockerId);
+            try (var result = statement.executeQuery()) {
+                result.next();
+                return result.getInt(1);
+            }
         }
     }
 
