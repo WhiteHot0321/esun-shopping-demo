@@ -32,9 +32,9 @@ import java.util.HexFormat;
 public class AuthService {
     private static final Logger log = LoggerFactory.getLogger(AuthService.class);
     // No SMTP/email-sending infrastructure exists yet (see docs/tasks/017-buyer-feature-list.md
-    // #1.4); this is deliberately the "generate a one-time token" minimal version the task
-    // describes, with the reset link logged instead of emailed. Wiring a real mail sender is a
-    // follow-up, not part of this pass.
+    // #1.4), so an issued token currently reaches nobody. It must never be logged as a substitute:
+    // anyone who can read the log could then take over any account. Wiring a real mail sender is a
+    // follow-up.
     private static final Duration RESET_TOKEN_TTL = Duration.ofMinutes(30);
 
     private final MemberRepository memberRepository;
@@ -91,8 +91,7 @@ public class AuthService {
             String rawToken = generateRawToken();
             LocalDateTime expiresAt = LocalDateTime.now(ZoneOffset.UTC).plus(RESET_TOKEN_TTL);
             passwordResetTokenRepository.createForMember(member.getId(), hashToken(rawToken), expiresAt);
-            log.info("已產生密碼重設權杖 member_id={}，30 分鐘後過期（尚無寄信服務，token 僅記錄於日誌）: {}",
-                    member.getId(), rawToken);
+            log.info("已產生密碼重設權杖 member_id={}，30 分鐘後過期（尚無寄信服務，使用者不會收到連結）", member.getId());
         }
     }
 

@@ -1,5 +1,9 @@
 package com.esun.shop.service;
 
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import com.esun.shop.dto.AuthResponse;
 import com.esun.shop.dto.ChangePasswordRequest;
 import com.esun.shop.dto.ForgotPasswordRequest;
@@ -18,6 +22,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.crypto.bcrypt.BCrypt;
 
@@ -183,6 +188,37 @@ class AuthServiceTest {
         verify(passwordResetTokenRepository).createForMember(eq(1L), hashCaptor.capture(), any(LocalDateTime.class));
         // A SHA-256 hash (64 hex chars) is stored, never the raw token itself.
         assertThat(hashCaptor.getValue()).hasSize(64).matches("[0-9a-f]+");
+    }
+
+    /** Whoever can read the log could otherwise reset any account, including an ADMIN, for 30 minutes. */
+    @Test
+    void forgotPassword_neverLogsTheRawTokenAtAnyLevel() {
+        ForgotPasswordRequest request = new ForgotPasswordRequest();
+        request.setEmail("user@example.com");
+        Member member = new Member();
+        member.setId(42L);
+        member.setEmail("user@example.com");
+        when(memberRepository.findByEmail("user@example.com")).thenReturn(member);
+
+        Logger logger = (Logger) LoggerFactory.getLogger(AuthService.class);
+        Level originalLevel = logger.getLevel();
+        ListAppender<ILoggingEvent> logged = new ListAppender<>();
+        logged.start();
+        logger.setLevel(Level.TRACE);
+        logger.addAppender(logged);
+        try {
+            authService.forgotPassword(request);
+        } finally {
+            logger.detachAppender(logged);
+            logger.setLevel(originalLevel);
+        }
+
+        // The event stays traceable by member id, without the token (64 hex characters) or the email address.
+        assertThat(logged.list).extracting(ILoggingEvent::getFormattedMessage)
+                .anySatisfy(message -> assertThat(message).contains("member_id=42"))
+                .allSatisfy(message -> assertThat(message)
+                        .doesNotContainPattern("[0-9a-fA-F]{64}")
+                        .doesNotContain("user@example.com"));
     }
 
     @Test
