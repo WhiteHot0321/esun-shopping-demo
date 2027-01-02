@@ -245,15 +245,6 @@ input:disabled { opacity: 0.6; }
 .notice--success .notice__title { color: var(--success); }
 .notice--error .notice__title { color: var(--danger); }
 
-/* ---------- Product form ---------- */
-.product-form summary { cursor: pointer; list-style: none; }
-.product-form summary::-webkit-details-marker { display: none; }
-.product-form summary::before { content: "＋"; color: var(--primary); }
-.product-form[open] summary::before { content: "－"; }
-.product-form[open] summary { margin-bottom: 16px; }
-.product-form__grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 16px; }
-.product-form__actions { grid-column: 1 / -1; display: flex; justify-content: flex-end; gap: 8px; }
-
 /* ---------- Toasts ---------- */
 .toast-stack {
   position: fixed; top: 72px; left: 50%; transform: translateX(-50%); z-index: 50;
@@ -339,7 +330,6 @@ input:disabled { opacity: 0.6; }
   .product-grid { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
   .product-card { padding: 12px; min-height: 0; }
   .product-card__price { font-size: 1.0625rem; }
-  .product-form__grid { grid-template-columns: minmax(0, 1fr); }
   .topbar__email { display: none; }
   .support__panel { left: 0; right: 0; bottom: 0; width: auto; height: 85vh; border-radius: 16px 16px 0 0; }
 }

@@ -26,7 +26,7 @@
 
   <!-- Backend -->
   <rect x="150" y="130" width="560" height="112" rx="8" class="accent"/>
-  <text x="430" y="158" text-anchor="middle" class="h">Spring Boot 3.x</text>
+  <text x="430" y="158" text-anchor="middle" class="h">Spring Boot 4.x</text>
   <text x="430" y="177" text-anchor="middle" class="s">Controller / Service / Repository</text>
   <line x1="182" y1="192" x2="678" y2="192" class="ln"/>
   <text x="240" y="215" text-anchor="middle" class="k">RBAC 三角色</text>
@@ -60,5 +60,5 @@
   <line x1="150" y1="404" x2="710" y2="404" class="ln"/>
   <text x="150" y="428" class="e">Docker Compose 一鍵啟動</text>
   <text x="352" y="428" class="e">GitHub Actions CI</text>
-  <text x="510" y="428" class="e">後端 112 · 前端 28 組測試</text>
+  <text x="510" y="428" class="e">JUnit · Testcontainers · Vitest</text>
 </svg>

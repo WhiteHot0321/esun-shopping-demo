@@ -1,7 +1,16 @@
 # Verified project state
 
-Updated: 2026-12-31 (PRs #66 to #73, tasks 105 to 111, merged into advanced-v2; advanced-v2 @ `5f14e07`, CI green, no open PR); 2026-12-29 (tasks 105 to 107; ECPay stage payment test closed by the owner); 2026-12-24 (PRs #61, #62 and #59 merged into advanced-v2; advanced-v2 @ `e81a5e2`); 2026-12-23 (PRs #54, #48, #50, #51 and #52 merged into advanced-v2; advanced-v2 @ `e18495f`); 2026-12-21 (task 097 merged as PR #53, merge commit `ea25a27`; the `advanced-v2` run on it, 50821033630, succeeded); 2026-12-13 (PR #47 merged as `294546f` on 2026-12-08; advanced-v2 was `c573ae2` before this update; no open PR); 2026-12-07 (PR #42 task 092 timezone, PR #43 Trivy 12-28, PR #38 RAG R2, PR #45 and PR #46 support follow-ups all merged; advanced-v2 @ `31327c8`; no open PR at this time); 2026-12-05 (task 088 Spring Boot 4 branch merged with advanced-v2 f678fe6, PR #28 merged into advanced-v2 as 63be75e on 2026-12-05); 2026-11-16 (Phase 3.3 closeout PRs #17-#24 merged into advanced-v2; Phase 3.3 still not complete); Phase 4.#3 M0 merged via PR #14
-Baseline: advanced-v2 @ 5f14e07 (merge of PR #73, 2026-12-31)
+Updated: 2027-01-02 (task 112 docs sync; PRs #74 and #75 merged; advanced-v2 @ `3bcfafd`, CI green); 2026-12-31 (PRs #66 to #73, tasks 105 to 111, merged into advanced-v2; advanced-v2 @ `5f14e07`, CI green, no open PR); 2026-12-29 (tasks 105 to 107; ECPay stage payment test closed by the owner); 2026-12-24 (PRs #61, #62 and #59 merged into advanced-v2; advanced-v2 @ `e81a5e2`); 2026-12-23 (PRs #54, #48, #50, #51 and #52 merged into advanced-v2; advanced-v2 @ `e18495f`); 2026-12-21 (task 097 merged as PR #53, merge commit `ea25a27`; the `advanced-v2` run on it, 50821033630, succeeded); 2026-12-13 (PR #47 merged as `294546f` on 2026-12-08; advanced-v2 was `c573ae2` before this update; no open PR); 2026-12-07 (PR #42 task 092 timezone, PR #43 Trivy 12-28, PR #38 RAG R2, PR #45 and PR #46 support follow-ups all merged; advanced-v2 @ `31327c8`; no open PR at this time); 2026-12-05 (task 088 Spring Boot 4 branch merged with advanced-v2 f678fe6, PR #28 merged into advanced-v2 as 63be75e on 2026-12-05); 2026-11-16 (Phase 3.3 closeout PRs #17-#24 merged into advanced-v2; Phase 3.3 still not complete); Phase 4.#3 M0 merged via PR #14
+Baseline: advanced-v2 @ 3bcfafd (merge of PR #75, 2027-01-01)
+
+## Dependency upkeep and the repo-only backlog (from task 112) — 2027-01-02
+
+- **PR #74** (`d363f91`, 2027-01-01, Low): `npm audit` 13 → 0. axios 1.23.0 (the only runtime change), vite 6.4.6, vitest 4.1.12, jsdom 27.4.0. Vitest 138/138 before and after.
+- **PR #75** (`3bcfafd`, 2027-01-01, Low): CI and the frontend image build moved from Node 20 (end of life) to Node 24.
+- **Tomcat override:** `backend/pom.xml` has pinned `tomcat.version` 11.0.30 since `c4c0101` (2026-12-23), because Boot 4.1.3 manages 11.0.27 (CVE-2026-118028, CRITICAL, fixed in 11.0.29). Remove the pin when the parent reaches Boot **4.1.4**, which manages 11.0.30 itself. 4.1.4 is on Maven Central; the bump is its own PR (task 113).
+- **Baseline on `3bcfafd`, 2027-01-02:** backend `mvn -B clean test` 485 run, 0 failures, 1 skipped, JaCoCo gate met; frontend 3 `node:test` + 138 Vitest.
+- **Phase 2 candidate list, checked against the code:** only the optimistic vs. pessimistic locking comparison and the DDD experiment were never done. `CLAUDE.md` now says so.
+- Work that needs only this repo is being done as separate PRs, one task file each from 112 on. Hosting, off-site backup, alert delivery, mail, the AI provider, payment rules and rate limits are planned elsewhere.
 
 ## Demo tests finished and two defects fixed (tasks 108 to 111) — 2026-12-31 (all merged)
 
@@ -11,7 +20,7 @@ Baseline: advanced-v2 @ 5f14e07 (merge of PR #73, 2026-12-31)
 - **111** (PR #72 `1112609`, **Critical**: transactions and locks): concurrent first addresses no longer deadlock (4 of 24 requests returned 500). The default address is cleared by primary key, all four address writes lock the member row first, and a leftover deadlock on the unique key is retried up to 3 times. Six new concurrency tests, 20 rounds without a failure. Codex PASS in round 3 with one P3 (recheck the tests if they ever run in parallel).
 - **Development database** (`esun_shop`): scripts `17_`, `18_` and `19_` were applied by hand on 2026-12-29 and 2026-12-30 and checked with the backend connected to it.
 - Skipped by owner decision (2026-12-30): timing the demo with spoken narration, and the `Get-Credential` window.
-- Still not done: deployment to a real host with a rollback drill, a restore from an off-site backup, and proof that alerts are delivered. `docs/architecture.svg` still shows Spring Boot 3.x and old test counts.
+- Still not done: deployment to a real host with a rollback drill, a restore from an off-site backup, and proof that alerts are delivered. (`docs/architecture.svg` was corrected in task 112.)
 
 ## Remaining P3s of the demo report (tasks 105 to 107) — 2026-12-29 (merged the same day as PRs #66 `0e7e18a`, #67 `cc3b967` and #68 `5278289`; 105 and 107 are **Critical**: order flow)
 
@@ -79,7 +88,7 @@ surefire runs with `-Duser.timezone=Asia/Taipei`. Password-reset code is unchang
 real order) and `PasswordResetTokenExpiryTimezoneIntegrationTest` (real issue path; 30 min window, -1 min rejected, +5 min accepted).
 Red proofs recorded in `docs/tasks/092-timezone-taipei.md`; under the old container setup a freshly issued reset token lived 8 h 30 min
 (measured 30601 s). Existing MySQL volumes are NOT converted: rebuild the demo with `docker compose -f docker-compose.demo.yml down -v`;
-production is assumed to hold no real data yet (stated in the PR). Phase 4 M4 (ops dashboard) is still not implemented (073 prompts only).
+production is assumed to hold no real data yet (stated in the PR). Phase 4 M4 (ops dashboard) was not implemented at that point; it is now (task 095).
 
 ## Support RAG R2: order-status tools + optional auth on `/api/support/ask` — 2026-12-05 (branch `claude/rag-r2-order-tools`, PR #38 merged 2026-12-05 as `b167aac`, task 090 R2; **critical; Codex review PASS at `d7f96ed`; Codex re-check PASS after the Boot 4 merge at `dc21ba5`**)
 
@@ -665,23 +674,23 @@ Documentation/evidence check only (per Task 046's "next bounded action" in the i
 
 - **#1 RBAC — capability is real and merged, but its cited acceptance evidence is orphaned.** `Member.Role`, the JWT `role` claim (`JwtService.java`), and controller-level role checks (`ProductController`, `OrderController`, `AuditLogController`, `CouponController`) all exist in the current tree. However, `git log` traces that code to commit `7c24669` (Phase 3.1 #9 product-review prerequisites), not to the `codex/phase30-rbac` branch that Notion's "Task 020" entry describes (86/86 tests, independent review PASS) — that branch no longer exists in `git branch -a` and is not an ancestor of `advanced-v2`. The only Task-020-named file in this working tree, `docs/tasks/020-rbac-endpoint-audit.md` (still untracked), is the earlier read-only gap inventory (0 role-gated endpoints), not that implementation's own record. **Do not keep citing the old branch's 86/86 run as evidence for the RBAC code actually running today** — if dedicated RBAC acceptance is wanted, it needs a fresh, narrowly-scoped verification against the current controllers.
 - **#2 Order history — still an unreconciled, uncommitted worktree, not "done pending merge."** Re-inspected the `phase31-closure` worktree (baseline `3cfd934`): it is unchanged since 2026-09-24 (`OrderHistoryMigrationTest`, `OrderQueryServiceTest`, `OrderHistory.vue` etc. all still untracked). The overlap this project-state.md already flagged against the merged Phase 3.1 #11 order-status-flow feature has never actually been checked by anyone — nobody has determined how much of #2's scope #11 already covers. Status is genuinely open/undecided, not a completed feature waiting on a mechanical merge.
-- **#3 Monitoring — matches its documentation; still not integrated.** Same worktree's `backend/src/main/java/com/esun/shop/monitoring/` and `ManagementEndpointsIntegrationTest` remain untracked there; `advanced-v2`'s `application.yml` has no actuator/management-port configuration. Existing "implemented and tested in an isolated worktree, not committed/merged" wording is accurate as-is — no correction needed here.
+- **#3 Monitoring — superseded: it has been integrated since 2026-09-28** (MON-01 to MON-05, then Phase 3.3 #19: `management.*` in `application.yml`, Prometheus, Grafana and Alertmanager). As written on 2026-09-27: matches its documentation; still not integrated. Same worktree's `backend/src/main/java/com/esun/shop/monitoring/` and `ManagementEndpointsIntegrationTest` remain untracked there; `advanced-v2`'s `application.yml` has no actuator/management-port configuration. Existing "implemented and tested in an isolated worktree, not committed/merged" wording is accurate as-is — no correction needed here.
 - **#4 Backup/restore — confirmed complete, no gap found.** Task 024's drill is merged (PR #6, `8a97dfd`) and was a real, executed drill (backup/restore/corrupt/restore cycle with SHA-256 data-hash comparison and both safety guards exercised), not a static review. Stands as PASS.
 
 Next: user/Codex decision needed on whether to rebase the `phase31-closure` worktree's order-history delta onto `advanced-v2` @ `e289141`-or-later and de-duplicate against #11, or archive it as superseded; RBAC's evidence citation should be corrected wherever it's repeated (Notion 進度追蹤's "Phase 3.0 RBAC Task 020" entry) rather than treated as current proof.
 
 ## Historical records below
 
-- Spring Boot 3.3.5 / Java target 17; Vue 3 / Vite.
+- (2026-09-14) Spring Boot 3.3.5 / Java target 17; Vue 3 / Vite. Now Boot 4.1, see the top of this file.
 - Recent commits include Axios consolidation, stored procedure wiring, Testcontainers tests and the FK shared-lock-upgrade deadlock fix.
 - .claude/agents/test-engineer.md exists. Older CLAUDE.md phase and agent descriptions are historical and need reconciliation against code before scheduling work.
 - Existing untracked .claude/skills/ belongs to the user and is preserved.
 - Claude Code native executable is available at ~/.local/bin/claude.exe and authentication was confirmed. Do not record account identifiers or credentials.
 - Pilot: docs/tasks/001-order-concurrency-audit.md. Scope is a static coverage audit; runtime test status must be recorded separately.
 
-## Next
+## Next (historical, 2026-09)
 
-Phase 3 (engineering depth) execution order:
+Items 1 to 6, 8 and 9 are done; 7 has a written pipeline but no real host. Execution order at the time:
 1. **Deadlock analysis & fix validation** — verify fixed lock order (productId) prevents 1213, quantify latency cost.
 2. **Idempotency pattern integration** — order retry with idempotency key, test replay scenario.
 3. **Redis Lua + Testcontainers** — atomic stock reserve in Lua, real-MySQL + real-Redis integration tests.
