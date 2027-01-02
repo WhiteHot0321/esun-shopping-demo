@@ -385,7 +385,7 @@ jobs:
             10) echo "::error::health gate failed; the VM rolled back to the previous version and is healthy"; echo "- result: FAILED, rolled back" >> "$GITHUB_STEP_SUMMARY" ;;
             11) echo "::error::health gate failed AND the rollback failed; the VM needs manual attention"; echo "- result: FAILED, rollback failed" >> "$GITHUB_STEP_SUMMARY" ;;
             12) echo "::error::first deploy failed; there was no previous version to roll back to"; echo "- result: FAILED (first deploy)" >> "$GITHUB_STEP_SUMMARY" ;;
-            13) echo "::error::the database migration failed; the running version was not replaced. Every deploy stops here until the schema is repaired by hand (docs/tasks/120)"; echo "- result: FAILED, migration" >> "$GITHUB_STEP_SUMMARY" ;;
+            13) echo "::error::the database migration failed; the running version was not replaced. Repair the schema by hand before the next deploy (docs/tasks/120)"; echo "- result: FAILED, migration" >> "$GITHUB_STEP_SUMMARY" ;;
             14) echo "::error::the new version is live and healthy, but the VM could not record it; fix the state directory and deploy again"; echo "- result: deployed, NOT RECORDED" >> "$GITHUB_STEP_SUMMARY" ;;
             *)  echo "::error::deploy refused or SSH failed (exit $rc); nothing was started on the VM unless the log above says otherwise"; echo "- result: refused or unreachable (exit $rc)" >> "$GITHUB_STEP_SUMMARY" ;;
           esac

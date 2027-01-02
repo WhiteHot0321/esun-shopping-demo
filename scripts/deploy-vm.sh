@@ -120,17 +120,19 @@ abort_before_up() {
 }
 
 # Compose stops the old backend before it starts `migrate`, so a migration that fails inside `up` is an outage, and it is one
-# again on every later deploy because Flyway refuses to continue after a failed migration. Running it here first, against the
+# again on every later deploy that still contains it, because Flyway refuses to continue after a failed migration. Running it here first, against the
 # running MySQL and while the old version still serves, turns that into a refused deploy. `up` then finds nothing to migrate.
 # The old code runs on the new schema for a moment, which the rollback already requires (additive migrations only).
 # Flyway's output can quote row values ("Duplicate entry '...'"), so it stays on the host instead of the public log.
 migrate_first() { # <sha>
   local log="$STATE_DIR/migrate.log"
-  ( umask 077; : > "$log" ) || abort_before_up "cannot write $log"
+  # Appended, never truncated: a second attempt only says "failed migration detected" and must not erase the original error.
+  ( umask 077; echo "=== $(date -u +%Y-%m-%dT%H:%M:%SZ) $1" >> "$log" ) || abort_before_up "cannot write $log"
   note "applying migrations; the running version keeps serving"
-  if "${COMPOSE[@]}" run --rm --no-deps -T migrate > "$log" 2>&1 < /dev/null; then return 0; fi
+  if "${COMPOSE[@]}" run --rm --no-deps -T migrate >> "$log" 2>&1 < /dev/null; then return 0; fi
   echo "error: the migration of $1 failed; no container was replaced and the running version was left alone" >&2
-  echo "error: MySQL does not roll DDL back, so the schema may be half changed. Flyway refuses every later deploy until a manual repair" >&2
+  echo "error: MySQL does not roll DDL back, so the schema may be half changed. Deploys that contain this migration stay refused" >&2
+  echo "error: until a manual repair; a commit without it would deploy, but would leave the half-changed schema in place" >&2
   echo "error: on the host read $log, then follow docs/tasks/120 (repair after a failed migration)" >&2
   checkout_sha "$ORIG_HEAD" || echo "warning: could not restore the checkout to $ORIG_HEAD" >&2
   exit 13
@@ -224,6 +226,8 @@ do_deploy() { # <sha> <backend digest> <frontend digest>
 
   note "starting the stack at $sha"
   if "${COMPOSE[@]}" up -d --no-build && health_gate "$timeout"; then
+    # Deploying the recorded commit again (a new build, or after exit 14) must not make it its own rollback target.
+    if [ "$sha" = "$CUR_SHA" ]; then CUR_SHA="$PREV_SHA"; CUR_BE="$PREV_BE"; CUR_FE="$PREV_FE"; fi
     write_state "$sha" "$be" "$fe" "$CUR_SHA" "$CUR_BE" "$CUR_FE" || state_not_recorded "$sha"
     note "deploy ok: $sha"
     return 0

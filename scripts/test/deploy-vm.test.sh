@@ -66,7 +66,9 @@ case "$1" in
         exit 0 ;;
       run)
         echo "RUN flags=[$*] running=$running" >> "$STUB_LOG"
-        if [ "${STUB_MIGRATE_FAIL:-0}" = 1 ]; then echo "ERROR: Duplicate entry 'LEAKED-ROW-VALUE' for key 'x'"; exit 1; fi
+        # As the real one: the cause is printed once, every later attempt only reports that a failed migration exists.
+        if [ "${STUB_MIGRATE_FAIL:-0}" = 1 ] && [ -e "$STUB_DIR/migrate_failed" ]; then echo "ERROR: Detected failed migration"; exit 1; fi
+        if [ "${STUB_MIGRATE_FAIL:-0}" = 1 ]; then touch "$STUB_DIR/migrate_failed"; echo "ERROR: Duplicate entry 'LEAKED-ROW-VALUE' for key 'x'"; exit 1; fi
         exit 0 ;;
       ps) echo "cid-${*: -1}"; exit 0 ;;
     esac ;;
@@ -384,6 +386,7 @@ assert_eq "migrate.log is private" "$(stat -c '%a' "$T/state/migrate.log")" 600
 STUB_MIGRATE_FAIL=1 STUB_REVISION="$SHA3" run_deploy deploy "$SHA3" "$GOOD2" "$FE2"
 assert_eq "the next deploy is refused the same way" "$RC" 13
 assert_eq "and still causes no restart" "$(count_log '^UP ')" 0
+assert_eq "the original error is still in the log after the second attempt" "$(grep -cE 'LEAKED-ROW-VALUE|Detected failed' "$T/state/migrate.log")" 2
 STUB_REVISION="$SHA3" run_deploy deploy "$SHA3" "$GOOD2" "$FE2"
 assert_eq "after the repair the same deploy goes through" "$RC" 0
 
@@ -407,6 +410,17 @@ assert_eq "with an older version on record too, that one is not used" "$RC/$(cat
 assert_eq "the record is untouched" "$(state_val CURRENT_BACKEND)/$(state_val PREVIOUS_BACKEND)" "$GOOD2/$GOOD1"
 STUB_STATE_FAIL=1 run_deploy rollback
 assert_eq "rollback: exit 14" "$RC" 14
+
+echo "== 16. deploying the recorded commit again keeps the real rollback target"
+make_fixture
+STUB_REVISION="$SHA2" run_deploy deploy "$SHA2" "$GOOD1" "$FE1"
+touch "$T/stub/has_volume"
+STUB_REVISION="$SHA3" run_deploy deploy "$SHA3" "$GOOD2" "$FE2"
+STUB_REVISION="$SHA3" run_deploy deploy "$SHA3" "$GOOD3" "$FE2"
+assert_eq "the new build is recorded" "$RC/$(state_val CURRENT_BACKEND)" "0/$GOOD3"
+assert_eq "previous is still the older commit" "$(state_val PREVIOUS_SHA)/$(state_val PREVIOUS_BACKEND)" "$SHA2/$GOOD1"
+run_deploy rollback
+assert_eq "a rollback really changes the version" "$RC/$(cat "$T/stub/running_backend")" "0/$BASE/backend@$GOOD1"
 
 echo
 echo "passed: $pass, failed: $fail"

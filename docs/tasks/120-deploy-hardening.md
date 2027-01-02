@@ -7,7 +7,7 @@
 
 | # | 問題 | 修正 |
 |---|---|---|
-| M1 | migration 在 `up` 裡失敗時，Compose 已經停掉舊 backend；失敗紀錄又會擋住之後每一次部署，所以每次部署都中斷一次 | `deploy-vm.sh` 在備份之後、`up` 之前單獨執行 `run --rm --no-deps migrate`，舊版此時仍在服務。失敗就以 **exit 13** 停止，不更換任何容器。首次部署沒有資料庫，仍由 `up` 執行 |
+| M1 | migration 在 `up` 裡失敗時，Compose 已經停掉舊 backend；失敗紀錄又會擋住之後每一次含有它的部署，所以每次都中斷一次 | `deploy-vm.sh` 在備份之後、`up` 之前單獨執行 `run --rm --no-deps migrate`，舊版此時仍在服務。失敗就以 **exit 13** 停止，不更換任何容器。首次部署沒有資料庫，仍由 `up` 執行 |
 | M2 | bootstrap 改的是 `sshd_config`，但 sshd 採用**最先**讀到的值，雲端映像的 `50-cloud-init.conf` 會先生效 | 改寫 `sshd_config.d/00-esun-hardening.conf`，先 `sshd -t`，再用 `sshd -T` 檢查實際生效值，不符就失敗 |
 | M4 | 等待核准的 `deploy` 佔住 CI 的 concurrency group | `deploy` 只接受手動觸發（`workflow_dispatch`），而且 concurrency group 加上事件名稱，手動執行不會擋住 push 的 CI |
 | L3 | forced command 的 regex 使用用戶端指定的 locale | `esun-deploy-entry` 開頭固定 `LC_ALL=C` |
