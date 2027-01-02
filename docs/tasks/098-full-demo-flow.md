@@ -326,7 +326,7 @@ W4 把步驟 4 的 `S003` 訂單付款成功，再按「取消訂單」。確認
 | **AI 客服** | 沒有 Ollama，且關閉索引 | 見下方三個方案 |
 | **Redis 預扣庫存與降級** | 沒有 Redis，開關預設也是關閉 | 儀表板顯示「未啟用」，說明庫存仍由資料庫保證；證據用 [013 演練紀錄](013-phase25-outage-drill-result-zh.md) 與 `RedisLiveOutageIntegrationTest` |
 | **監控、HTTPS、Flyway** | 只在正式環境的 compose | 開 [架構圖](../architecture.svg) 與 [事故手冊](../runbook-incident.md) 說明 |
-| **寄出重設密碼信** | 沒有寄信服務，重設權杖只寫在後端日誌 | 不示範，也不要在投影時打開那段日誌 |
+| **寄出重設密碼信** | 沒有寄信服務，重設權杖也不寫進日誌 | 不示範；說明流程由 `AuthIntegrationTest` 驗證 |
 
 **AI 客服的三個方案**，依穩定度排序：
 

@@ -13,10 +13,11 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.MockMvc;
 import tools.jackson.databind.ObjectMapper;
 
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.util.HexFormat;
 import java.util.Map;
 import java.util.UUID;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -25,18 +26,15 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 /**
  * Task 092. Password-reset tokens are the one place that deliberately uses UTC: the application writes
  * {@code LocalDateTime.now(UTC) + 30 min} and SQL compares with {@code UTC_TIMESTAMP()}. With the database, JVM and JDBC
- * all on Asia/Taipei that must stay a 30 minute window. This exercises the real issue path ({@code /forgot-password},
- * the token is read from the log line because there is no mail service; matched as 64 hex characters because the
- * console encoding of the test JVM can mangle the surrounding text) rather than inserting a fixture, then checks the
- * boundaries: a freshly issued token works, one that expired 1 minute ago is rejected, one that expires in 5 minutes works.
+ * all on Asia/Taipei that must stay a 30 minute window. This exercises the real issue path ({@code /forgot-password})
+ * rather than inserting a fixture, then checks the boundaries: a freshly issued token works, one that expired 1 minute
+ * ago is rejected, one that expires in 5 minutes works. The raw token never leaves the application (it is not logged,
+ * which is asserted here too), so the test replaces only the stored hash and keeps the row and expiry the application wrote.
  */
 @ExtendWith(OutputCaptureExtension.class)
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.MOCK)
 @AutoConfigureMockMvc
 class PasswordResetTokenExpiryTimezoneIntegrationTest extends AbstractMySqlIntegrationTest {
-    // 64 hex characters: the console encoding of the test JVM can mangle the Chinese text around the token.
-    private static final Pattern LOGGED_TOKEN = Pattern.compile("\\b([0-9a-f]{64})\\b");
-
     private final String email = "reset-tz-" + UUID.randomUUID() + "@example.com";
 
     @Autowired MockMvc mvc;
@@ -73,6 +71,9 @@ class PasswordResetTokenExpiryTimezoneIntegrationTest extends AbstractMySqlInteg
         String nearExpiry = issueToken(output);
         setExpiry("UTC_TIMESTAMP() + INTERVAL 5 MINUTE");
         reset(nearExpiry, "replacement-2").andExpect(status().isOk());
+
+        // 4. Submitting a token, accepted or rejected, must not write it to the log either.
+        assertThat(output.getAll()).as("submitted reset tokens in the log").doesNotContain(fresh, expired, nearExpiry);
     }
 
     private String issueToken(CapturedOutput output) throws Exception {
@@ -80,9 +81,16 @@ class PasswordResetTokenExpiryTimezoneIntegrationTest extends AbstractMySqlInteg
         mvc.perform(post("/api/auth/forgot-password").contentType(MediaType.APPLICATION_JSON)
                         .content(mapper.writeValueAsString(Map.of("email", email))))
                 .andExpect(status().isOk());
-        Matcher token = LOGGED_TOKEN.matcher(output.getAll().substring(logged));
-        assertThat(token.find()).as("reset token written to the log").isTrue();
-        return token.group(1);
+        assertThat(output.getAll().substring(logged)).as("no reset token (64 hex characters) in the log")
+                .doesNotContainPattern("[0-9a-fA-F]{64}");
+
+        String knownToken = "known-token-" + UUID.randomUUID();
+        String knownHash = HexFormat.of().formatHex(
+                MessageDigest.getInstance("SHA-256").digest(knownToken.getBytes(StandardCharsets.UTF_8)));
+        int replaced = jdbc.update("UPDATE password_reset_token SET token_hash = ? "
+                + "WHERE used_at IS NULL AND member_id = (SELECT id FROM member WHERE email = ?)", knownHash, email);
+        assertThat(replaced).as("exactly one unused token was issued").isEqualTo(1);
+        return knownToken;
     }
 
     private void setExpiry(String sqlExpression) {
