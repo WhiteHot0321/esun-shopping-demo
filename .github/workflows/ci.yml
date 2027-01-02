@@ -140,6 +140,12 @@ jobs:
           docker compose -f docker-compose.prod.yml --env-file ci.env config -q
           docker compose -f docker-compose.prod.yml -f docker-compose.tunnel.yml --env-file ci.env config -q
           docker compose -f docker-compose.prod.yml -f docker-compose.tunnel.yml -f docker-compose.monitoring.yml --env-file ci.env config -q
+          # Task 123: the ollama container exists exactly when LLM_PROVIDER=ollama (COMPOSE_PROFILES follows it in .env.prod.example).
+          grep -qxF 'COMPOSE_PROFILES=${LLM_PROVIDER}' .env.prod.example
+          services() { docker compose -f docker-compose.prod.yml --env-file "$1" config --services; }
+          if services ci.env | grep -qx ollama; then echo "ollama must be off by default"; exit 1; fi
+          { cat ci.env; echo 'LLM_PROVIDER=ollama'; echo 'COMPOSE_PROFILES=${LLM_PROVIDER}'; } > ci-ollama.env
+          services ci-ollama.env | grep -qx ollama
           # The demo stack must work with no env file at all (that is its point).
           docker compose -f docker-compose.demo.yml config -q
       - name: Validate the Caddyfile

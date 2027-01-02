@@ -5,9 +5,11 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import com.esun.shop.dto.ApiResponse;
 import com.esun.shop.dto.AskQuestionRequest;
 import com.esun.shop.dto.SupportAnswer;
+import com.esun.shop.dto.SupportStatus;
 import com.esun.shop.service.SupportService;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
+import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -21,6 +23,13 @@ public class SupportController {
 
     public SupportController(SupportService supportService) {
         this.supportService = supportService;
+    }
+
+    /** Configuration only, never a probe of the model: a temporary outage must not make the entry point disappear. */
+    @Operation(summary = "是否提供 AI 客服（公開）")
+    @GetMapping("/status")
+    public ApiResponse<SupportStatus> status() {
+        return ApiResponse.ok(new SupportStatus(supportService.isEnabled()));
     }
 
     /**

@@ -101,7 +101,7 @@ groups:
           description: "Orders still succeed against MySQL, but the latch clears only after reconciliation and a restart."
           runbook: "docs/runbook-incident.md#stockcachedegraded"
 
-      # Exported only when llm.provider=ollama (no series -> no alert for a Claude-backed deployment). The gauge is
+      # Exported only when llm.provider=ollama (no series -> no alert with none or claude). The gauge is
       # 1 only when Ollama answers /api/tags with both configured models; it is cached for 30 s in the backend.
       - alert: OllamaUnavailable
         expr: max(shop_llm_ollama_up) == 0

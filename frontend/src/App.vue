@@ -45,7 +45,7 @@
     <ShopWorkspace ref="workspace" />
   </main>
 
-  <SupportChat />
+  <SupportChat v-if="supportEnabled" />
   <ToastStack />
 </template>
 
@@ -63,6 +63,7 @@ import SupportChat from './components/SupportChat.vue'
 import ToastStack from './components/ToastStack.vue'
 import { createToasts, TOAST_KEY } from './composables/toast'
 import { useAuthStore } from './stores/auth'
+import { fetchSupportEnabled } from './supportApi'
 
 const auth = useAuthStore()
 const toast = createToasts()
@@ -72,6 +73,7 @@ const showChangePassword = ref(false)
 const showProfile = ref(false)
 const menuOpen = ref(false)
 const workspace = ref(null)
+const supportEnabled = ref(false)
 const reloadCatalogue = () => workspace.value?.loadProducts()
 // 'orders' (buyer history), 'sellerOrders' (fulfilment), 'dashboard', 'coupons', 'members' or 'audit' (all ADMIN);
 // only one is open at a time.
@@ -130,7 +132,14 @@ const handleAuthExpired = () => {
   }
 }
 
-onMounted(() => window.addEventListener('auth-expired', handleAuthExpired))
+onMounted(async () => {
+  window.addEventListener('auth-expired', handleAuthExpired)
+  try {
+    supportEnabled.value = await fetchSupportEnabled()
+  } catch {
+    // Unknown counts as "not offered": the shop works without the assistant, and a dead button would not.
+  }
+})
 onUnmounted(() => {
   window.removeEventListener('auth-expired', handleAuthExpired)
   toast.clear()

@@ -106,7 +106,8 @@ Recovery check: `shop_stock_cache_degraded` is 0 after the restart and stays 0.
 Meaning: for 5 minutes the backend could not reach Ollama, or Ollama answered without one of the configured chat/embed
 models (`shop_llm_ollama_up` = 0; probed through `/api/tags`, cached 30 s). Only the customer support assistant is
 affected; orders, payments and readiness are not (Ollama is outside the readiness group by design). The series exists only
-when `LLM_PROVIDER=ollama`.
+when `LLM_PROVIDER=ollama`. To take the assistant offline on purpose instead, set `LLM_PROVIDER=none` in `.env.prod`, run `$C up -d`,
+then `$C --profile ollama rm -sf ollama` (Compose leaves a container running when its profile is switched off).
 1. `$C ps ollama` and `$C logs --tail 50 ollama` — crashed, restarting or out of memory?
 2. `$C exec backend curl -s localhost:8081/actuator/health/dependencies` shows the mode:
    `UNAVAILABLE`/`TIMEOUT` (network or process) versus `REACHABLE_MISSING_MODELS` (models deleted or not pulled).

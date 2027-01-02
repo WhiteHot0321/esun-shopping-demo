@@ -217,6 +217,18 @@ class JwtAuthFilterTest {
         verify(supportService, never()).answer(any());
     }
 
+    /** Task 123: read before login, and a stale token must not turn it into a 401 (which would log the user out). */
+    @Test
+    void supportStatus_isPublicEvenWithAnInvalidToken() throws Exception {
+        when(supportService.isEnabled()).thenReturn(true);
+
+        mockMvc.perform(get("/api/support/status"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.enabled").value(true));
+        mockMvc.perform(get("/api/support/status").header(AUTHORIZATION, "Bearer not-a-jwt"))
+                .andExpect(status().isOk());
+    }
+
     // ---- task 090 R2: optional authentication on the support route ----
 
     @Test

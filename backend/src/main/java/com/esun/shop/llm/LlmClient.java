@@ -19,4 +19,12 @@ public interface LlmClient {
      * (different spaces, often different dimensions) are never compared with each other.
      */
     String embedModel();
+
+    /**
+     * True only for {@code llm.provider=none}: the deployment has no support assistant, so nothing should be indexed
+     * or asked. This is a configuration choice, not an outage; an unreachable model is an {@link LlmException}.
+     */
+    default boolean isDisabled() {
+        return false;
+    }
 }

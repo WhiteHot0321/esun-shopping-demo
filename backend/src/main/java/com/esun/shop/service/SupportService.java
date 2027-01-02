@@ -98,6 +98,11 @@ public class SupportService {
         this.maxToolRounds = maxToolRounds;
     }
 
+    /** False when this deployment runs without the assistant ({@code llm.provider=none}). */
+    public boolean isEnabled() {
+        return !llmClient.isDisabled();
+    }
+
     /** Anonymous question: products, FAQ and policies only. */
     public SupportAnswer answer(String question) {
         return answer(question, null);
@@ -109,6 +114,10 @@ public class SupportService {
      *                 for this member regardless of what the model passes.
      */
     public SupportAnswer answer(String question, String memberId) {
+        if (!isEnabled()) {
+            // 404, not 503: the feature is absent by configuration, and a 5xx would count towards the error-rate alert.
+            throw new BusinessException("本站目前未提供 AI 客服", HttpStatus.NOT_FOUND);
+        }
         List<SearchResult> results;
         Map<String, Product> products;
         String answer;

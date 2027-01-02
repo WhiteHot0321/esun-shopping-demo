@@ -30,7 +30,7 @@ import java.io.IOException;
  * Endpoint protection decision (see PR description for the full writeup):
  *  - Public: POST /api/auth/register, POST /api/auth/login, POST /api/auth/forgot-password,
  *    POST /api/auth/reset-password, POST /api/payments/callback and /api/payments/ecpay/callback (payment-provider
- *    webhooks: authenticated by their signature/CheckMacValue instead of a JWT), GET /api/products/available, GET /api/products/{id}/recommendations (aggregate-only), POST /api/support/ask,
+ *    webhooks: authenticated by their signature/CheckMacValue instead of a JWT), GET /api/products/available, GET /api/products/{id}/recommendations (aggregate-only), POST /api/support/ask, GET /api/support/status,
  *    GET /uploads/products/{uuid}.{jpg|png|webp} (product images shown in the public catalog),
  *    GET /v3/api-docs and /swagger-ui (API documentation, removable with API_DOCS_ENABLED=false)
  *    (POST /api/support/ask is public with optional authentication: when an Authorization header is present it is
@@ -142,6 +142,7 @@ public class JwtAuthFilter extends OncePerRequestFilter {
         // API 文件（springdoc）：僅 GET、僅其固定路徑；API_DOCS_ENABLED=false 時 springdoc 不註冊 handler，會直接 404。
         return HttpMethod.GET.matches(method)
                 && (path.equals("/api/products/available")
+                || path.equals("/api/support/status")
                 || path.matches("/api/products/[^/]+/reviews")
                 || path.matches("/api/products/[^/]+/recommendations")
                 || path.matches("/uploads/products/[0-9a-f-]{36}\\.(jpg|png|webp)")
