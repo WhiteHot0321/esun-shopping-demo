@@ -1,5 +1,6 @@
 package com.esun.shop.integration;
 
+import com.esun.shop.model.Member;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
@@ -42,6 +43,8 @@ class ProductManagementIntegrationTest extends AbstractMySqlIntegrationTest {
     @Autowired MockMvc mvc;
     @Autowired ObjectMapper mapper;
     @Autowired JdbcTemplate jdbc;
+    @Autowired com.esun.shop.service.ProductService productService;
+    @Autowired org.springframework.transaction.support.TransactionTemplate transactions;
 
     @DynamicPropertySource
     static void imageDirectory(DynamicPropertyRegistry registry) {
@@ -181,6 +184,86 @@ class ProductManagementIntegrationTest extends AbstractMySqlIntegrationTest {
         assertThat(storedFiles()).hasSize(2);
     }
 
+    @Test
+    void ownerAndAdminCanDeleteAnImageAndTheFileGoesWithIt() throws Exception {
+        String tag = tag();
+        String owner = sellerToken("imgdel-" + tag + "@example.com");
+        String other = sellerToken("imgdel-other-" + tag + "@example.com");
+        String buyer = buyerToken("imgdel-buyer-" + tag + "@example.com");
+        String admin = adminToken("imgdel-admin-" + tag + "@example.com");
+        String productId = "D1-" + tag;
+        String secondProduct = "D2-" + tag;
+        create(owner, productId, "Image product", 10, 5);
+        create(owner, secondProduct, "Other product", 10, 5);
+        List<String> names = upload(owner, productId, 3);
+
+        deleteImage(null, productId, names.get(0)).andExpect(status().isUnauthorized());
+        deleteImage(buyer, productId, names.get(0)).andExpect(status().isForbidden());
+        deleteImage(other, productId, names.get(0)).andExpect(status().isForbidden());
+        deleteImage(owner, secondProduct, names.get(0)).andExpect(status().isNotFound());
+        deleteImage(owner, productId, UUID.randomUUID() + ".png").andExpect(status().isNotFound());
+        deleteImage(owner, productId, "application.yml").andExpect(status().isNotFound());
+        assertThat(imageNames(productId)).containsExactlyElementsOf(names);
+        assertThat(names).allSatisfy(name -> assertThat(IMAGE_ROOT.resolve(name)).exists());
+
+        deleteImage(owner, productId, names.get(0)).andExpect(status().isOk());
+        deleteImage(owner, productId, names.get(0)).andExpect(status().isNotFound());
+        deleteImage(admin, productId, names.get(1)).andExpect(status().isOk());
+
+        assertThat(imageNames(productId)).containsExactly(names.get(2));
+        assertThat(IMAGE_ROOT.resolve(names.get(0))).doesNotExist();
+        assertThat(IMAGE_ROOT.resolve(names.get(1))).doesNotExist();
+        assertThat(IMAGE_ROOT.resolve(names.get(2))).exists();
+        assertThat(jdbc.queryForList("SELECT actor_role FROM audit_log WHERE target_id = ? "
+                + "AND action = 'PRODUCT_IMAGE_DELETE' ORDER BY id", String.class, productId))
+                .containsExactly("SELLER", "ADMIN");
+        // a later upload still gets an unused position
+        upload(owner, productId, 1);
+        assertThat(jdbc.queryForList("SELECT display_order FROM product_image WHERE product_id = ? ORDER BY display_order",
+                Integer.class, productId)).containsExactly(2, 3);
+    }
+
+    @Test
+    void filesFollowTheTransactionOutcome() throws Exception {
+        String tag = tag();
+        String email = "imgtx-" + tag + "@example.com";
+        String owner = sellerToken(email);
+        String productId = "X1-" + tag;
+        create(owner, productId, "Image product", 10, 5);
+        String name = upload(owner, productId, 1).get(0);
+        long before = storedFiles().size();
+
+        transactions.executeWithoutResult(tx -> {
+            productService.deleteProductImage(productId, name, email, Member.Role.SELLER);
+            productService.uploadOwnedProductImages(productId, new org.springframework.web.multipart.MultipartFile[] {
+                    new MockMultipartFile("images", "x.png", "image/png", PNG)}, email);
+            tx.setRollbackOnly();
+        });
+
+        assertThat(imageNames(productId)).containsExactly(name);
+        assertThat(IMAGE_ROOT.resolve(name)).exists();
+        assertThat(storedFiles()).hasSize((int) before);
+    }
+
+    private List<String> upload(String token, String productId, int count) throws Exception {
+        var request = multipart("/api/seller/products/" + productId + "/images");
+        for (int i = 0; i < count; i++) request.file(new MockMultipartFile("images", i + ".png", "image/png", PNG));
+        mvc.perform(request.header("Authorization", bearer(token))).andExpect(status().isOk());
+        return imageNames(productId);
+    }
+
+    private List<String> imageNames(String productId) {
+        return jdbc.queryForList("SELECT image_url FROM product_image WHERE product_id = ? ORDER BY display_order",
+                String.class, productId).stream().map(url -> url.substring(url.lastIndexOf('/') + 1)).toList();
+    }
+
+    private org.springframework.test.web.servlet.ResultActions deleteImage(String token, String productId, String name)
+            throws Exception {
+        var request = delete("/api/seller/products/{productId}/images/{name}", productId, name);
+        if (token != null) request.header("Authorization", bearer(token));
+        return mvc.perform(request);
+    }
+
     private org.springframework.test.web.servlet.ResultActions bulk(String token, List<String> ids, String action,
                                                                      Integer amount) throws Exception {
         Map<String, Object> body = new java.util.HashMap<>();
@@ -211,6 +294,12 @@ class ProductManagementIntegrationTest extends AbstractMySqlIntegrationTest {
     private String sellerToken(String email) throws Exception {
         register(email);
         jdbc.update("UPDATE member SET role = 'SELLER' WHERE email = ?", email);
+        return login(email);
+    }
+
+    private String adminToken(String email) throws Exception {
+        register(email);
+        jdbc.update("UPDATE member SET role = 'ADMIN' WHERE email = ?", email);
         return login(email);
     }
 

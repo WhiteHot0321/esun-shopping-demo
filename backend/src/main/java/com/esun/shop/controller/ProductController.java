@@ -144,6 +144,17 @@ public class ProductController {
                 productId, images, principal(servletRequest)));
     }
 
+    @Operation(summary = "刪除商品圖片（SELLER 限自己的商品，ADMIN 不限）")
+    @DeleteMapping({"/api/admin/products/{productId}/images/{fileName}",
+            "/api/seller/products/{productId}/images/{fileName}"})
+    public ApiResponse<Void> deleteProductImage(@PathVariable String productId, @PathVariable String fileName,
+                                                HttpServletRequest servletRequest) {
+        requireSellerRole(servletRequest);
+        productService.deleteProductImage(productId, fileName, principal(servletRequest),
+                (Member.Role) servletRequest.getAttribute("authenticatedRole"));
+        return ApiResponse.ok(null);
+    }
+
     private static String principal(HttpServletRequest request) {
         Object identity = request.getAttribute("authenticatedEmail");
         if (!(identity instanceof String email) || email.isBlank()) {

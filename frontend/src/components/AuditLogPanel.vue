@@ -81,6 +81,7 @@ const ACTION_LABELS = {
   PRODUCT_DELETE: '刪除商品',
   PRODUCT_RESTOCK: '商品補貨',
   PRODUCT_IMAGE_UPLOAD: '上傳商品圖片',
+  PRODUCT_IMAGE_DELETE: '刪除商品圖片',
   ORDER_STATUS_CHANGE: '訂單狀態變更',
   REVIEW_VISIBILITY_CHANGE: '評論顯示切換',
   COUPON_CREATE: '建立優惠券',

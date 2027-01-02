@@ -16,6 +16,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionOperations;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.multipart.MultipartFile;
 
@@ -236,6 +238,9 @@ public class ProductService {
             throw new BusinessException("每個商品最多 " + MAX_IMAGES_PER_PRODUCT + " 張圖片", HttpStatus.BAD_REQUEST);
         }
         List<ProductImageStorageService.StoredImage> stored = imageStorageService.store(files);
+        // Also covers a rollback after this method returns, e.g. a failed commit.
+        onTransactionEnd(TransactionSynchronization.STATUS_ROLLED_BACK,
+                () -> stored.forEach(imageStorageService::deleteQuietly));
         try {
             stored.forEach(image -> productRepository.addProductImage(productId, image.url()));
             List<String> urls = stored.stream().map(ProductImageStorageService.StoredImage::url).toList();
@@ -264,6 +269,38 @@ public class ProductService {
         if (amount <= 0 || amount > MAX_RESTOCK_AMOUNT) {
             throw new BusinessException("補貨量必須介於 1 到 " + MAX_RESTOCK_AMOUNT, HttpStatus.BAD_REQUEST);
         }
+    }
+
+    /**
+     * Removes one image. The owner may, and so may an ADMIN, who has to be able to take down an unsuitable picture
+     * on somebody else's product. The file goes only after the commit: a rollback must not leave a product pointing
+     * at a file that no longer exists. If that last step fails, {@link ProductImageCleanupJob} finds the file.
+     */
+    @Transactional
+    public void deleteProductImage(String productId, String fileName, String principal, Member.Role role) {
+        requirePrincipal(principal);
+        Product product = productRepository.lockIncludingDeletedById(productId);
+        requireOwnedActive(product, role == Member.Role.ADMIN && product != null ? product.getCreatorId() : principal);
+        ProductImageStorageService.StoredImage image = imageStorageService.byFileName(fileName)
+                .filter(stored -> productRepository.deleteProductImage(productId, stored.url()) == 1)
+                .orElseThrow(() -> new BusinessException("圖片不存在", HttpStatus.NOT_FOUND));
+        auditLogService.record(principal, role, AuditAction.PRODUCT_IMAGE_DELETE, productId,
+                Map.of("removedImageUrl", image.url()), null);
+        onTransactionEnd(TransactionSynchronization.STATUS_COMMITTED, () -> imageStorageService.deleteQuietly(image));
+    }
+
+    private static void onTransactionEnd(int wantedStatus, Runnable action) {
+        if (!TransactionSynchronizationManager.isSynchronizationActive()) {
+            // plain unit tests only: without a transaction every statement is already committed
+            if (wantedStatus == TransactionSynchronization.STATUS_COMMITTED) action.run();
+            return;
+        }
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCompletion(int status) {
+                if (status == wantedStatus) action.run();
+            }
+        });
     }
 
     private Product requireOwnedActive(String productId, String creatorId) {

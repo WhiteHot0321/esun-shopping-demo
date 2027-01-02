@@ -14,6 +14,8 @@ import java.util.Collection;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Set;
+import java.util.HashSet;
 import java.util.Map;
 import java.util.ArrayList;
 import java.math.BigDecimal;
@@ -266,6 +268,24 @@ public class ProductRepository {
                 Integer.class, productId);
         jdbcTemplate.update("INSERT INTO product_image(product_id, image_url, display_order) VALUES (?, ?, ?)",
                 productId, imageUrl, order == null ? 0 : order);
+    }
+
+    public int deleteProductImage(String productId, String imageUrl) {
+        return jdbcTemplate.update("DELETE FROM product_image WHERE product_id = ? AND image_url = ?",
+                productId, imageUrl);
+    }
+
+    /** Which of these image URLs are still shown by a product. */
+    public Set<String> findReferencedImageUrls(Collection<String> imageUrls) {
+        if (imageUrls.isEmpty()) return Set.of();
+        String placeholders = String.join(",", Collections.nCopies(imageUrls.size(), "?"));
+        return new HashSet<>(jdbcTemplate.queryForList(
+                "SELECT image_url FROM product_image WHERE image_url IN (" + placeholders + ")",
+                String.class, imageUrls.toArray()));
+    }
+
+    public boolean hasAnyProductImage() {
+        return !jdbcTemplate.queryForList("SELECT image_id FROM product_image LIMIT 1", Long.class).isEmpty();
     }
 
     private int bulkUpdate(String template, Collection<String> productIds, String creatorId, Integer amount) {

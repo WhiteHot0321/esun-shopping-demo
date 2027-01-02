@@ -107,6 +107,25 @@ describe('ProductManagement', () => {
     expect(api.post).not.toHaveBeenCalled()
   })
 
+  it('deletes one image only after confirmation, and offers no button on delisted products', async () => {
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
+    api.delete.mockResolvedValue({ data: { success: true } })
+    const remove = () => wrapper.find('button[aria-label="刪除第 1 張圖片"]')
+    await remove().trigger('click'); await flushPromises()
+    expect(api.delete).not.toHaveBeenCalled()
+
+    confirm.mockReturnValue(true)
+    await remove().trigger('click'); await flushPromises()
+    expect(api.delete).toHaveBeenCalledWith('/admin/products/OWN-1/images/a.png')
+    expect(wrapper.emitted('message').at(-1)).toEqual(['圖片已刪除'])
+    expect(api.get).toHaveBeenCalledTimes(2)
+
+    api.get.mockResolvedValue(page([{ ...deleted, imageUrls: ['/uploads/products/c.png'] }]))
+    await button('已下架').trigger('click'); await flushPromises()
+    expect(wrapper.findAll('.images img')).toHaveLength(1)
+    expect(remove().exists()).toBe(false)
+  })
+
   it('uploads multiple images as multipart "images" parts and refreshes', async () => {
     api.post.mockResolvedValue({ data: { data: ['/uploads/products/x.png'] } })
     const input = wrapper.find('input[type="file"]')

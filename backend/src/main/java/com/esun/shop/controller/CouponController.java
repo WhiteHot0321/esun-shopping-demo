@@ -1,5 +1,6 @@
 package com.esun.shop.controller;
 
+import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import com.esun.shop.dto.ApiResponse;
@@ -64,7 +65,7 @@ public class CouponController {
         return ApiResponse.ok(couponService.setActive(id, body.active(), requireAdmin(request), Member.Role.ADMIN));
     }
 
-    public record SetActiveRequest(@NotNull(message = "請指定啟用狀態") Boolean active) { }
+    public record SetActiveRequest(@NotNull(message = "請指定啟用狀態") @Schema(description = "true 啟用，false 停用", example = "false") Boolean active) { }
 
     private static String requireAdmin(HttpServletRequest request) {
         if (!(request.getAttribute("authenticatedRole") instanceof Member.Role role) || role != Member.Role.ADMIN) {

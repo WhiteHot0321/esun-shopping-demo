@@ -332,6 +332,7 @@ http://localhost:5173
 | `PAYMENT_PROVIDER` | `none`（預設）或 `ecpay` | 禁止 `sandbox`；`ecpay` 需 `ECPAY_*` 全部設定 |
 | `API_DOCS_ENABLED` | Swagger／OpenAPI | prod 預設 `false`（404） |
 | `MANAGEMENT_PORT` | 健康檢查埠，預設 `8081` | 不應對外發布 |
+| `PRODUCT_IMAGE_CLEANUP_ENABLED` | 每天刪除沒有商品使用的圖片檔 | 預設 `false`。會依資料庫內容刪檔，開啟前先備份圖片目錄 |
 
 健康檢查僅在獨立的 management 埠提供（`/actuator/health/liveness`、`/actuator/health/readiness`，不含細節），主埠不提供。readiness 檢查資料庫；Redis 不列入，因為庫存快取設計上會降級回資料庫。`DB_USE_SSL` 預設 `false`，僅適用於與資料庫同一私有網路的部署。
 

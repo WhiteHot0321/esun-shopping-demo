@@ -1,5 +1,6 @@
 package com.esun.shop.controller;
 
+import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import com.esun.shop.dto.ApiResponse;
@@ -92,18 +93,18 @@ public class CartController {
     // (FAIL_ON_NULL_FOR_PRIMITIVES defaults to true), which would bypass Bean Validation and return the
     // generic "malformed request" message. Keeps the quantity-specific 400 that Jackson 2 produced (task 088).
     public record AddItemRequest(
-            @NotBlank @Size(max = 20) String productId,
-            @NotNull(message = "購物車數量必須大於 0") @Positive(message = "購物車數量必須大於 0") Integer quantity) {}
+            @NotBlank @Size(max = 20) @Schema(description = "商品編號", example = "P001") String productId,
+            @NotNull(message = "購物車數量必須大於 0") @Positive(message = "購物車數量必須大於 0") @Schema(description = "要加入的數量，至少 1", example = "1") Integer quantity) {}
 
     public record QuantityRequest(
-            @NotNull(message = "購物車數量必須大於 0") @Positive(message = "購物車數量必須大於 0") Integer quantity) {}
+            @NotNull(message = "購物車數量必須大於 0") @Positive(message = "購物車數量必須大於 0") @Schema(description = "新的數量，至少 1", example = "3") Integer quantity) {}
 
     public record CheckoutRequest(
             @NotBlank
             @Pattern(regexp = "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
-            String requestId,
-            @Positive(message = "收件地址編號必須大於 0") Long shippingAddressId,
-            @Size(max = 32, message = "優惠碼長度不可超過 32") String couponCode) {}
+            @Schema(description = "冪等鍵（小寫 UUID）；同一個值重送只會建立一筆訂單", example = "3f2504e0-4f89-41d3-9a0c-0305e82c3301") String requestId,
+            @Positive(message = "收件地址編號必須大於 0") @Schema(description = "收件地址編號；省略時使用預設地址", example = "1") Long shippingAddressId,
+            @Size(max = 32, message = "優惠碼長度不可超過 32") @Schema(description = "優惠碼，可省略", example = "WELCOME100") String couponCode) {}
 
-    public record CouponPreviewRequest(@NotBlank @Size(max = 32, message = "優惠碼長度不可超過 32") String code) {}
+    public record CouponPreviewRequest(@NotBlank @Size(max = 32, message = "優惠碼長度不可超過 32") @Schema(description = "要試算的優惠碼", example = "WELCOME100") String code) {}
 }

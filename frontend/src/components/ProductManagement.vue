@@ -13,7 +13,7 @@
       <tr v-for="item in products" :key="item.productId">
         <td v-if="filter === 'active'"><input v-model="selectedIds" type="checkbox" :value="item.productId" :aria-label="`選取 ${item.productName}`" /></td>
         <template v-if="editingId === item.productId"><td>{{ item.productId }}</td><td><input v-model.trim="editForm.productName" placeholder="商品名稱" /></td><td><input v-model="editForm.price" type="number" min="0.01" step="0.01" placeholder="價格" /><p v-if="editError" class="validation">{{ editError }}</p></td><td>{{ item.quantity }}</td><td><ProductImages :urls="item.imageUrls" /></td><td><button :disabled="Boolean(editError) || saving" @click="saveEdit(item.productId)">儲存</button><button :disabled="saving" @click="cancelEdit">取消</button></td></template>
-        <template v-else><td>{{ item.productId }}</td><td>{{ item.productName }}</td><td>{{ item.price }}</td><td>{{ item.quantity }}</td><td><ProductImages :urls="item.imageUrls" /><input v-if="filter === 'active'" type="file" accept="image/jpeg,image/png,image/webp" multiple :aria-label="`上傳 ${item.productName} 圖片`" @change="uploadImages(item.productId, $event)" /></td><td><button v-if="filter === 'active'" @click="beginEdit(item)">編輯</button><button v-if="filter === 'active'" @click="deleteProduct(item)">下架</button><input v-if="filter === 'active'" v-model="restockAmounts[item.productId]" type="number" min="1" step="1" placeholder="補貨量" /><button v-if="filter === 'active'" :disabled="Boolean(restockError(item.productId))" @click="restock(item.productId)">補貨</button><p v-if="filter === 'active' && restockError(item.productId)" class="validation">{{ restockError(item.productId) }}</p></td></template>
+        <template v-else><td>{{ item.productId }}</td><td>{{ item.productName }}</td><td>{{ item.price }}</td><td>{{ item.quantity }}</td><td><ProductImages :urls="item.imageUrls" :on-remove="filter === 'active' ? url => deleteImage(item, url) : null" /><input v-if="filter === 'active'" type="file" accept="image/jpeg,image/png,image/webp" multiple :aria-label="`上傳 ${item.productName} 圖片`" @change="uploadImages(item.productId, $event)" /></td><td><button v-if="filter === 'active'" @click="beginEdit(item)">編輯</button><button v-if="filter === 'active'" @click="deleteProduct(item)">下架</button><input v-if="filter === 'active'" v-model="restockAmounts[item.productId]" type="number" min="1" step="1" placeholder="補貨量" /><button v-if="filter === 'active'" :disabled="Boolean(restockError(item.productId))" @click="restock(item.productId)">補貨</button><p v-if="filter === 'active' && restockError(item.productId)" class="validation">{{ restockError(item.productId) }}</p></td></template>
       </tr>
     </tbody></table>
     <div v-if="totalPages > 1" class="form-row pagination"><button :disabled="page === 0" @click="goPage(page - 1)">上一頁</button><span>第 {{ page + 1 }} / {{ totalPages }} 頁</span><button :disabled="page + 1 >= totalPages" @click="goPage(page + 1)">下一頁</button></div>
@@ -63,10 +63,21 @@ async function bulkDelete () { if (!window.confirm(`確定要下架 ${selectedId
 async function bulkRestock () { if (!validPositiveInteger(bulkAmount.value)) return; await bulkRequest('RESTOCK', Number(bulkAmount.value)); bulkAmount.value = '' }
 async function bulkRequest (action, amount) { try { await api.post('/admin/products/bulk', { productIds: selectedIds.value, action, ...(amount ? { amount } : {}) }); emit('message', action === 'DELETE' ? '批量下架成功' : '批量補貨成功'); await refresh() } catch (error) { emit('message', errorText(error)) } }
 async function refresh () { await loadProducts(); emit('changed') }
-const ProductImages = defineComponent({ props: { urls: { type: Array, default: () => [] } }, setup: props => () => h('div', { class: 'images' }, props.urls.map(url => h('img', { src: assetUrl(url), alt: '商品圖片' }))) })
+async function deleteImage (item, url) { if (!window.confirm(`確定要刪除「${item.productName}」的這張圖片嗎？刪除後無法復原。`)) return; try { await api.delete(`/admin/products/${item.productId}/images/${url.split('/').pop()}`); emit('message', '圖片已刪除'); await refresh() } catch (error) { emit('message', errorText(error)) } }
+const ProductImages = defineComponent({
+  props: { urls: { type: Array, default: () => [] }, onRemove: { type: Function, default: null } },
+  setup: props => () => h('div', { class: 'images' }, props.urls.map((url, index) => h('div', { class: 'image', key: url }, [
+    h('img', { src: assetUrl(url), alt: '商品圖片' }),
+    props.onRemove && h('button', { type: 'button', 'aria-label': `刪除第 ${index + 1} 張圖片`, title: '刪除圖片', onClick: () => props.onRemove(url) }, '×')
+  ])))
+})
 onMounted(loadProducts)
 </script>
 
 <style scoped>
-.header-row,.form-row { display:flex; gap:10px; flex-wrap:wrap; align-items:center; }.filters,.bulk,.pagination { margin:12px 0; }.selected { font-weight:bold; }.validation { color:#b42318; margin:0; font-size:13px; } input,button { padding:8px 12px; font-size:14px; } table { margin-top:10px; }.images { display:flex; gap:4px; flex-wrap:wrap; }.images img { width:56px; height:56px; object-fit:cover; border-radius:4px; }
+.header-row,.form-row { display:flex; gap:10px; flex-wrap:wrap; align-items:center; }.filters,.bulk,.pagination { margin:12px 0; }.selected { font-weight:bold; }.validation { color:#b42318; margin:0; font-size:13px; } input,button { padding:8px 12px; font-size:14px; } table { margin-top:10px; }/* ProductImages is a render function, so its inner elements carry no scope id */
+:deep(.images) { display:flex; gap:8px; flex-wrap:wrap; }
+:deep(.image) { position:relative; width:56px; height:56px; }
+:deep(.image img) { width:56px; height:56px; object-fit:cover; border-radius:4px; }
+:deep(.image button) { position:absolute; top:-6px; right:-6px; width:22px; height:22px; min-width:0; min-height:0; padding:0; line-height:1; border-radius:50%; }
 </style>

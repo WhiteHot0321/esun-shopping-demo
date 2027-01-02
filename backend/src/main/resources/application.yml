@@ -113,6 +113,9 @@ stock:
 product:
   images:
     directory: ${PRODUCT_IMAGE_DIRECTORY:uploads/products}
+    orphan-cleanup:
+      # Daily deletion of uploaded files no product refers to (see ProductImageCleanupJob). Opt-in.
+      enabled: ${PRODUCT_IMAGE_CLEANUP_ENABLED:false}
 
 llm:
   provider: ${LLM_PROVIDER:ollama}
