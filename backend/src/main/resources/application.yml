@@ -105,6 +105,9 @@ ecpay:
   payment-url: ${ECPAY_PAYMENT_URL:}
   callback-url: ${ECPAY_CALLBACK_URL:}
   return-url: ${ECPAY_RETURN_URL:}
+  # Only the prod profile reads this (ProductionConfigValidator): stage and ECPay's public test merchant are refused there
+  # unless a test deployment opts in.
+  allow-stage: ${ECPAY_ALLOW_STAGE:false}
 
 stock:
   redis:

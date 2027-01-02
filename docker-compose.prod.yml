@@ -17,8 +17,8 @@ services:
     image: mysql:8.0
     command: --character-set-server=utf8mb4 --collation-server=utf8mb4_unicode_ci --default-time-zone=+08:00
     environment:
-      MYSQL_ROOT_PASSWORD: ${DB_PASSWORD}
-      MYSQL_DATABASE: ${DB_NAME}
+      MYSQL_ROOT_PASSWORD: ${DB_PASSWORD:?set DB_PASSWORD in .env.prod}
+      MYSQL_DATABASE: ${DB_NAME:?set DB_NAME in .env.prod}
       APP_DB_PASSWORD: ${APP_DB_PASSWORD:?set APP_DB_PASSWORD in .env.prod}
       BACKUP_DB_PASSWORD: ${BACKUP_DB_PASSWORD:-}
     volumes:
@@ -41,7 +41,7 @@ services:
 
   redis:
     image: redis:7
-    command: ["redis-server", "--appendonly", "yes", "--requirepass", "${REDIS_PASSWORD}"]
+    command: ["redis-server", "--appendonly", "yes", "--requirepass", "${REDIS_PASSWORD:?set REDIS_PASSWORD in .env.prod}"]
     # Run as the redis user directly: the image entrypoint runs as root and, with cap_drop ALL,
     # root cannot read the uid-999 data dir (find: Permission denied -> restart loop).
     user: "999:999"
@@ -109,10 +109,18 @@ services:
       REDIS_HOST: redis
       REDIS_PASSWORD: ${REDIS_PASSWORD}
       STOCK_REDIS_ENABLED: "true"
-      JWT_SECRET: ${JWT_SECRET}
-      CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS}
+      JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET in .env.prod}
+      CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:?set CORS_ALLOWED_ORIGINS in .env.prod}
       PAYMENT_PROVIDER: ${PAYMENT_PROVIDER:-none}
       PAYMENT_CALLBACK_SECRET: ${PAYMENT_CALLBACK_SECRET:-}
+      # Only read when PAYMENT_PROVIDER=ecpay; ProductionConfigValidator then requires and checks every one of them.
+      ECPAY_MERCHANT_ID: ${ECPAY_MERCHANT_ID:-}
+      ECPAY_HASH_KEY: ${ECPAY_HASH_KEY:-}
+      ECPAY_HASH_IV: ${ECPAY_HASH_IV:-}
+      ECPAY_PAYMENT_URL: ${ECPAY_PAYMENT_URL:-}
+      ECPAY_CALLBACK_URL: ${ECPAY_CALLBACK_URL:-}
+      ECPAY_RETURN_URL: ${ECPAY_RETURN_URL:-}
+      ECPAY_ALLOW_STAGE: ${ECPAY_ALLOW_STAGE:-false}
       API_DOCS_ENABLED: "false"
       FLYWAY_ENABLED: "false"
       LLM_PROVIDER: ollama

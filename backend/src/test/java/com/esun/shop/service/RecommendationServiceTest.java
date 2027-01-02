@@ -8,6 +8,8 @@ import com.esun.shop.repository.RecommendationRepository;
 import com.esun.shop.repository.RecommendationRepository.Candidate;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.ArgumentCaptor;
 
 import java.util.Collection;
@@ -18,6 +20,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyCollection;
 import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -47,6 +50,17 @@ class RecommendationServiceTest {
         }
         verify(recommendations, never()).coPurchased(anyCollection(), anyCollection(), anyInt(), anyInt());
         verify(recommendations, never()).purchasedProductIds(any());
+    }
+
+    @ParameterizedTest
+    @CsvSource({"-1,2", "0,2", "1,2", "2,2", "5,5"})
+    void configurationCanRaiseTheDistinctBuyerThresholdButNeverBelowTwo(int configured, int effective) {
+        service = new RecommendationService(recommendations, products, configured);
+
+        service.forProduct("A", 6);
+
+        verify(recommendations).coPurchased(anyCollection(), anyCollection(), eq(effective), anyInt());
+        verify(recommendations).popular(anyCollection(), eq(effective), anyInt());
     }
 
     @Test

@@ -51,6 +51,6 @@ Stop the backend (the `ecpay` setting lives only in that shell), then `tailscale
 
 ## Optional variant: through the production-like tunnel stack
 
-Use this only if the acceptance should also cover Caddy and the prod profile. Funnel on 8088; in the git-ignored `.env.prod` set `PAYMENT_PROVIDER=ecpay`, the five `ECPAY_*` values with `ECPAY_CALLBACK_URL=https://<host>.ts.net/api/payments/ecpay/callback` and `ECPAY_RETURN_URL=https://<host>.ts.net/`, `PAYMENT_CALLBACK_SECRET`, and `CORS_ALLOWED_ORIGINS=https://<host>.ts.net`; deploy with `bash scripts/deploy-tunnel.sh`; shop at the Funnel origin instead of `localhost:5173`. Set `PAYMENT_PROVIDER=none` again afterwards.
+Use this only if the acceptance should also cover Caddy and the prod profile. Funnel on 8088; in the git-ignored `.env.prod` set `PAYMENT_PROVIDER=ecpay`, `ECPAY_ALLOW_STAGE=true` (since task 116), the six `ECPAY_*` values with `ECPAY_CALLBACK_URL=https://<host>.ts.net/api/payments/ecpay/callback` and `ECPAY_RETURN_URL=https://<host>.ts.net/`, `PAYMENT_CALLBACK_SECRET`, and `CORS_ALLOWED_ORIGINS=https://<host>.ts.net`; deploy with `bash scripts/deploy-tunnel.sh`; shop at the Funnel origin instead of `localhost:5173`. Set `PAYMENT_PROVIDER=none` again afterwards.
 
 Known fixes already in place: callback accepted regardless of `Accept` header (`0b20f47`); case-variant field names rejected (084).
