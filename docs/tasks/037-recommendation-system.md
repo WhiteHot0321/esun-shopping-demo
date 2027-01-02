@@ -22,7 +22,7 @@
 - **Distinct orders, not quantities.** One bulk buyer cannot dominate a pair's score.
 - **Read-only + one read-only transaction.** Both endpoint service methods explicitly request `@Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)`. Ordinary SELECTs share the first consistent-read snapshot without taking product row locks. This contract covers controller-initiated calls, not hypothetical callers joining an existing outer transaction with different isolation.
 - **Tier fallback instead of an empty list.** Cold start is the normal state of a young shop; showing an honest `NEW_ARRIVAL`/`POPULAR` label is better than a blank panel, and the label tells the user which signal they are looking at.
-- **`min-support` as privacy, not just quality.** With support 1 the public list would expose a single customer's basket. Trade-off: on sparse data the co-purchase tier is empty and tiers 2–3 carry the list.
+- **`min-support` as privacy, not just quality.** (Since 116 the setting can only raise the threshold: values below 2 are treated as 2.) With support 1 the public list would expose a single customer's basket. Trade-off: on sparse data the co-purchase tier is empty and tiers 2–3 carry the list.
 - **Personal list learns from the member's purchases, not their views.** No tracking table means no new PII and no write on every page view; browsing signals are the natural next step.
 - **No cache.** The queries are bounded by `limit` and indexed; a cache would need invalidation on every order/stock change. Revisit with a measured latency problem.
 

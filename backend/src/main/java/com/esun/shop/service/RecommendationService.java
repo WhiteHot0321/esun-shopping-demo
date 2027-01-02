@@ -30,6 +30,8 @@ import java.util.Set;
 public class RecommendationService {
     public static final int DEFAULT_LIMIT = 6;
     public static final int MAX_LIMIT = 20;
+    /** Privacy floor: with one buyer a public "bought together" list would be that buyer's basket. Configuration may only raise it. */
+    static final int MIN_SUPPORT_FLOOR = 2;
     static final String CO_PURCHASE = "CO_PURCHASE";
     static final String POPULAR = "POPULAR";
     static final String NEW_ARRIVAL = "NEW_ARRIVAL";
@@ -42,7 +44,7 @@ public class RecommendationService {
                                  @Value("${recommendation.min-support:2}") int minSupport) {
         this.recommendations = recommendations;
         this.products = products;
-        this.minSupport = Math.max(1, minSupport);
+        this.minSupport = Math.max(MIN_SUPPORT_FLOOR, minSupport);
     }
 
     /** "Customers who bought this also bought" — public, aggregate-only. */

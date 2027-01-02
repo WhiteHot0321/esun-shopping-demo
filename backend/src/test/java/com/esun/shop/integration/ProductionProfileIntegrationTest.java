@@ -33,7 +33,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 @TestPropertySource(properties = {
         "MANAGEMENT_PORT=0", // resolved by application-prod.yml; proves the prod profile itself moves health off the main port
         "spring.data.redis.host=localhost",
-        "jwt.secret=prod-profile-test-secret-0123456789abcdef-xyz",
+        "jwt.secret=prod-profile-unit-only-Zk4v9Qw7Lm2Xc8Rt5Yb1",
         "cors.allowed-origins=https://shop.example.com",
         "payment.provider=none",
         "payment.callback-secret=prod-profile-test-callback-secret-0123"

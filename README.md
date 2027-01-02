@@ -325,11 +325,11 @@ http://localhost:5173
 
 | 環境變數 | 說明 | 啟動檢查 |
 |---|---|---|
-| `JWT_SECRET` | JWT 簽章密鑰 | 至少 32 bytes，不可是 `dev-only` 開頭的開發值 |
+| `JWT_SECRET` | JWT 簽章密鑰 | 至少 32 bytes（前後空白不計），至少 10 種不同字元；含 `dev-only`、`change`、`replace`、`example` 等佔位字樣會拒絕啟動。用 `openssl rand -base64 48` 產生即可 |
 | `DB_HOST` `DB_NAME` `DB_USERNAME` `DB_PASSWORD` | 資料庫連線 | 密碼不可空白或為常見預設（如 `123456`） |
 | `REDIS_HOST` `REDIS_PASSWORD` | Redis | 啟用 `STOCK_REDIS_ENABLED=true` 時必須有密碼 |
 | `CORS_ALLOWED_ORIGINS` | 允許呼叫 API 的前端來源，逗號分隔，如 `https://shop.example.com` | 必填；不接受 `*`、路徑或非 http(s) |
-| `PAYMENT_PROVIDER` | `none`（預設）或 `ecpay` | 禁止 `sandbox`；`ecpay` 需 `ECPAY_*` 全部設定 |
+| `PAYMENT_PROVIDER` | `none`（預設）或 `ecpay` | 禁止 `sandbox`；`ecpay` 需 `ECPAY_*` 全部設定，網址必須是 https；測試環境要另外設 `ECPAY_ALLOW_STAGE=true` |
 | `API_DOCS_ENABLED` | Swagger／OpenAPI | prod 預設 `false`（404） |
 | `MANAGEMENT_PORT` | 健康檢查埠，預設 `8081` | 不應對外發布 |
 

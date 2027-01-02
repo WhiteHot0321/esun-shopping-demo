@@ -16,7 +16,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  */
 class ProductionConfigValidatorTest {
 
-    private static final String STRONG_SECRET = "x7Qp9-not-a-real-secret-0123456789abcdef";
+    private static final String STRONG_SECRET = "x7Qp9-vK2mRt8Zw4Lc6Nd1Hf3Jg5Bs0Ya-unit-only";
     private static final String GOOD_ORIGIN = "https://shop.example.com";
 
     /** A configuration that passes every rule; each test breaks exactly one thing. */
@@ -51,10 +51,38 @@ class ProductionConfigValidatorTest {
     }
 
     @Test
+    void jwtSecret_whitespacePlaceholderOrRepetition_isRejectedEvenWhenLongEnough() {
+        for (String bad : List.of(" ".repeat(48), "replace-this-with-a-random-production-secret-123456789",
+                "Example-Value-0123456789-abcdefghijklmnop", "\t" + "short-secret" + " ".repeat(40),
+                "  dev-only-insecure-secret-change-me-please-32bytes", "DEV-ONLY-insecure-secret-0123456789abcdef",
+                "please-change-me-0123456789-abcdefghijkl", "a".repeat(64), "abcabcabcabcabcabcabcabcabcabcabcabcabc")) {
+            assertThat(violations(valid().withProperty("jwt.secret", bad)))
+                    .as("jwt secret [%s]", bad).hasSize(1).allMatch(v -> v.contains("JWT_SECRET"));
+        }
+        // what the docs tell people to generate: openssl rand -hex 32 / -base64 48
+        for (String good : List.of("9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
+                "q83vEjRWeJCrze8SNFZ4kKvN7xI0VniQq83vEjRWeJCrze8SNFZ4kKvN7xI0VniQ")) {
+            assertThat(violations(valid().withProperty("jwt.secret", good))).isEmpty();
+        }
+    }
+
+    @Test
+    void jwtSecret_generatedAsDocumented_isAlwaysAccepted() {
+        var random = new java.security.SecureRandom();
+        for (int i = 0; i < 2000; i++) {
+            byte[] bytes = new byte[i % 2 == 0 ? 48 : 32];
+            random.nextBytes(bytes);
+            String secret = i % 2 == 0 ? java.util.Base64.getEncoder().encodeToString(bytes)
+                    : java.util.HexFormat.of().formatHex(bytes);
+            assertThat(violations(valid().withProperty("jwt.secret", secret))).isEmpty();
+        }
+    }
+
+    @Test
     void dbPassword_blankOrKnownDefault_isRejected() {
         assertThat(violations(valid().withProperty("spring.datasource.password", " ")))
                 .anyMatch(v -> v.contains("DB_PASSWORD"));
-        for (String weak : List.of("123456", "password", "root", "changeme", "PassWord")) {
+        for (String weak : List.of("123456", "password", "root", "changeme", "PassWord", " 123456 ")) {
             assertThat(violations(valid().withProperty("spring.datasource.password", weak)))
                     .as("db password [%s]", weak)
                     .anyMatch(v -> v.contains("DB_PASSWORD"));
@@ -123,10 +151,47 @@ class ProductionConfigValidatorTest {
         MockEnvironment complete = valid()
                 .withProperty("payment.provider", "ecpay")
                 .withProperty("payment.callback-secret", "callback-secret-4b7e-0123456789");
-        for (String key : ECPAY_KEYS) {
-            complete.withProperty("ecpay." + key, "configured");
+        return complete
+                .withProperty("ecpay.merchant-id", "2045718")
+                .withProperty("ecpay.hash-key", "hash-key-value")
+                .withProperty("ecpay.hash-iv", "hash-iv-value")
+                .withProperty("ecpay.payment-url", "https://payment.ecpay.com.tw/Cashier/AioCheckOut/V5")
+                .withProperty("ecpay.callback-url", "https://shop.example.com/api/payments/ecpay/callback")
+                .withProperty("ecpay.return-url", "https://shop.example.com/");
+    }
+
+    @Test
+    void ecpay_wrongOrInsecureUrls_areRejectedOnTheirOwn() {
+        for (String key : List.of("payment-url", "callback-url", "return-url")) {
+            for (String bad : List.of("configured", "http://payment.ecpay.com.tw/x", "//payment.ecpay.com.tw", "https://",
+                    "https://payment.ecpay.com.tw@evil.example.com/x")) {
+                assertThat(violations(completeEcpay().withProperty("ecpay." + key, bad)))
+                        .as("ecpay.%s = %s", key, bad).hasSize(1).allMatch(v -> v.contains("ecpay." + key));
+            }
         }
-        return complete;
+        for (String otherHost : List.of("https://pay.example.com/x", "https://payment.ecpay.com.tw.evil.example.com/x")) {
+            assertThat(violations(completeEcpay().withProperty("ecpay.payment-url", otherHost)))
+                    .as(otherHost).hasSize(1).allMatch(v -> v.contains("ecpay.payment-url"));
+        }
+    }
+
+    @Test
+    void ecpay_stageEnvironment_needsAnExplicitOptIn() {
+        MockEnvironment stage = completeEcpay()
+                .withProperty("ecpay.payment-url", "https://payment-stage.ecpay.com.tw/Cashier/AioCheckOut/V5")
+                .withProperty("ecpay.merchant-id", "3002607");
+        assertThat(violations(stage)).hasSize(2)
+                .anyMatch(v -> v.contains("ECPAY_ALLOW_STAGE"))
+                .anyMatch(v -> v.contains("public test merchant"));
+        assertThat(violations(stage.withProperty("ecpay.allow-stage", "true"))).isEmpty();
+    }
+
+    @Test
+    void ecpay_publicTestMerchantOrPlaceholderId_isRejectedOnTheLiveUrl() {
+        for (String bad : List.of("3002607", "configured", " 1234567", "0000000", "1111111", "1234567")) {
+            assertThat(violations(completeEcpay().withProperty("ecpay.merchant-id", bad)))
+                    .as("merchant id [%s]", bad).hasSize(1).allMatch(v -> v.contains("ecpay.merchant-id"));
+        }
     }
 
     @Test
