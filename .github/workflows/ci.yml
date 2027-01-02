@@ -9,8 +9,10 @@ on:
 
 # A newer push to the same ref supersedes the run in progress (saves runner minutes);
 # never cancel a run on a protected branch or tag, so an image push is not cut in half.
+# The event name keeps manual runs in a group of their own: a run whose `deploy` job waits for approval still holds its group,
+# and that once left 13 pushes to advanced-v2 without any CI for 25 days (docs/tasks/120).
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.ref }}
+  group: ci-${{ github.workflow }}-${{ github.ref }}-${{ github.event_name }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' && github.ref != 'refs/heads/advanced-v2' && !startsWith(github.ref, 'refs/tags/') }}
 
 # Least privilege by default; the publish job widens this for itself only.
@@ -319,7 +321,8 @@ jobs:
           echo "Published $BACKEND_REF" >> "$GITHUB_STEP_SUMMARY"
           echo "Published $FRONTEND_REF" >> "$GITHUB_STEP_SUMMARY"
 
-  # Production deploy (docs/tasks/075). Only advanced-v2 (push or manual run), only after publish-image is green, and only the
+  # Production deploy (docs/tasks/075). Only a manual run on advanced-v2 (docs/tasks/120: an approval must never block the CI of
+  # later pushes), only after publish-image is green, and only the
   # two digests that job published and scanned. `environment: production` is where the owner's approval happens (Required
   # reviewers, deployment branches limited to advanced-v2). The job holds no repository write access and checks nothing out:
   # it speaks SSH to the VM with a key that can run exactly one forced command (scripts/esun-deploy-entry). Application secrets
@@ -327,11 +330,11 @@ jobs:
   # is written to print none.
   # Opt-in: this job is skipped (grey, not red) until the repository variable DEPLOY_ENABLED is 'true' (Settings > Secrets and
   # variables > Actions > Variables). Without a VM and the production Environment's DEPLOY_* values it can only fail, and a
-  # red deploy on every push makes a healthy pipeline look broken. Set the variable when the VM exists; unsetting it
+  # red deploy makes a healthy pipeline look broken. Set the variable when the VM exists; unsetting it
   # turns deploys off again. A skipped job never reaches the production Environment, so no approval is requested either.
   deploy:
     needs: [publish-image]
-    if: vars.DEPLOY_ENABLED == 'true' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/advanced-v2'
+    if: vars.DEPLOY_ENABLED == 'true' && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/advanced-v2'
     runs-on: ubuntu-latest
     timeout-minutes: 25
     environment: production
@@ -382,6 +385,8 @@ jobs:
             10) echo "::error::health gate failed; the VM rolled back to the previous version and is healthy"; echo "- result: FAILED, rolled back" >> "$GITHUB_STEP_SUMMARY" ;;
             11) echo "::error::health gate failed AND the rollback failed; the VM needs manual attention"; echo "- result: FAILED, rollback failed" >> "$GITHUB_STEP_SUMMARY" ;;
             12) echo "::error::first deploy failed; there was no previous version to roll back to"; echo "- result: FAILED (first deploy)" >> "$GITHUB_STEP_SUMMARY" ;;
+            13) echo "::error::the database migration failed; the running version was not replaced. Repair the schema by hand before the next deploy (docs/tasks/120)"; echo "- result: FAILED, migration" >> "$GITHUB_STEP_SUMMARY" ;;
+            14) echo "::error::the new version is live and healthy, but the VM could not record it; fix the state directory and deploy again"; echo "- result: deployed, NOT RECORDED" >> "$GITHUB_STEP_SUMMARY" ;;
             *)  echo "::error::deploy refused or SSH failed (exit $rc); nothing was started on the VM unless the log above says otherwise"; echo "- result: refused or unreachable (exit $rc)" >> "$GITHUB_STEP_SUMMARY" ;;
           esac
           exit "$rc"

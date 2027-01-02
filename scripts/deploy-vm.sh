@@ -8,15 +8,19 @@
 # validates the arguments and clears the environment, so none of the tunables below can be set from the pipeline.
 #
 # Flow: lock -> permission checks -> fetch + ancestry checks -> checkout the exact sha -> pull ONLY backend/caddy by digest
-# -> image revision label must equal the sha -> backup (skipped, loudly, on a first deploy) -> up -d -> health gate.
+# -> image revision label must equal the sha -> backup (skipped, loudly, on a first deploy) -> migrate while the running version
+# keeps serving (also skipped on a first deploy, where `up` does it) -> up -d -> health gate.
 # A failed gate redeploys the last known good digests with `up -d --no-deps backend caddy` (no migrate rerun) and moves the
 # checkout back. "Last known good" lives in $STATE_DIR/state and only changes after a passing gate.
 #
 # Exit codes: 0 deployed | 1 refused before anything was started (checkout restored) | 10 gate failed, rolled back and healthy
 #             11 gate failed and the rollback also failed | 12 first deploy failed (nothing to roll back to; stack left as is)
+#             13 migration failed before any container was replaced (checkout restored; needs a manual repair, docs/tasks/120)
+#             14 the new version is live and healthy but could not be recorded in the state file
 #
 # Output hygiene (the repository is public, so the Actions log is public): no `set -x`, `compose config -q` only and with its
-# own output withheld (see config_ok), no `docker inspect` of whole containers, and no compose logs on failure.
+# own output withheld (see config_ok), no `docker inspect` of whole containers, no compose logs on failure, and Flyway's output
+# goes to a file on the host (see migrate_first).
 #
 # Everything printed is also appended to $STATE_DIR/deploy.log, and a run keeps going when the SSH session that started it
 # goes away (see detach_output).
@@ -67,9 +71,17 @@ load_state() {
 
 write_state() { # <cur sha> <cur backend> <cur frontend> <prev sha> <prev backend> <prev frontend>
   local tmp="$STATE_FILE.tmp.$$"
+  # Chained with && because callers use `|| state_not_recorded`, which switches `set -e` off in here.
   ( umask 077
-    printf 'CURRENT_SHA=%s\nCURRENT_BACKEND=%s\nCURRENT_FRONTEND=%s\nPREVIOUS_SHA=%s\nPREVIOUS_BACKEND=%s\nPREVIOUS_FRONTEND=%s\n' "$@" > "$tmp" )
-  mv "$tmp" "$STATE_FILE"
+    printf 'CURRENT_SHA=%s\nCURRENT_BACKEND=%s\nCURRENT_FRONTEND=%s\nPREVIOUS_SHA=%s\nPREVIOUS_BACKEND=%s\nPREVIOUS_FRONTEND=%s\n' "$@" > "$tmp" ) \
+    && mv "$tmp" "$STATE_FILE"
+}
+
+# The gate has passed, so the version is live; exit 1 would tell the pipeline that nothing was started.
+state_not_recorded() { # <sha that is live>
+  echo "error: $1 is live and healthy, but $STATE_FILE could not be written (disk full?)." >&2
+  echo "error: fix that and run this deploy again; until then an automatic rollback would go to the version recorded before it" >&2
+  exit 14
 }
 
 use_images() { # <backend digest> <frontend digest>: Compose reads these from the process environment (it wins over the env file)
@@ -105,6 +117,25 @@ abort_before_up() {
   echo "error: $*" >&2
   if [ -n "${ORIG_HEAD:-}" ]; then checkout_sha "$ORIG_HEAD" || echo "warning: could not restore the checkout to $ORIG_HEAD" >&2; fi
   exit 1
+}
+
+# Compose stops the old backend before it starts `migrate`, so a migration that fails inside `up` is an outage, and it is one
+# again on every later deploy that still contains it, because Flyway refuses to continue after a failed migration. Running it here first, against the
+# running MySQL and while the old version still serves, turns that into a refused deploy. `up` then finds nothing to migrate.
+# The old code runs on the new schema for a moment, which the rollback already requires (additive migrations only).
+# Flyway's output can quote row values ("Duplicate entry '...'"), so it stays on the host instead of the public log.
+migrate_first() { # <sha>
+  local log="$STATE_DIR/migrate.log"
+  # Appended, never truncated: a second attempt only says "failed migration detected" and must not erase the original error.
+  ( umask 077; echo "=== $(date -u +%Y-%m-%dT%H:%M:%SZ) $1" >> "$log" ) || abort_before_up "cannot write $log"
+  note "applying migrations; the running version keeps serving"
+  if "${COMPOSE[@]}" run --rm --no-deps -T migrate >> "$log" 2>&1 < /dev/null; then return 0; fi
+  echo "error: the migration of $1 failed; no container was replaced and the running version was left alone" >&2
+  echo "error: MySQL does not roll DDL back, so the schema may be half changed. Deploys that contain this migration stay refused" >&2
+  echo "error: until a manual repair; a commit without it would deploy, but would leave the half-changed schema in place" >&2
+  echo "error: on the host read $log, then follow docs/tasks/120 (repair after a failed migration)" >&2
+  checkout_sha "$ORIG_HEAD" || echo "warning: could not restore the checkout to $ORIG_HEAD" >&2
+  exit 13
 }
 
 image_revision() { docker image inspect --format '{{ index .Config.Labels "org.opencontainers.image.revision" }}' "$1" 2>/dev/null || true; }
@@ -188,13 +219,16 @@ do_deploy() { # <sha> <backend digest> <frontend digest>
     mysql_name="$(docker inspect -f '{{.Name}}' "$mysql_id" | sed 's#^/##')"
     MYSQL_CONTAINER="$mysql_name" ENV_FILE="$ENV_FILE" BACKUP_DIR="$BACKUP_DIR" BACKUP_PASSPHRASE_FILE="$BACKUP_PASSPHRASE_FILE" \
       scripts/mysql-backup.sh backup || abort_before_up "backup failed; deploy aborted"
+    migrate_first "$sha"
   else
     note "FIRST DEPLOY: no $volume volume exists, so there is nothing to back up; backup skipped"
   fi
 
   note "starting the stack at $sha"
   if "${COMPOSE[@]}" up -d --no-build && health_gate "$timeout"; then
-    write_state "$sha" "$be" "$fe" "$CUR_SHA" "$CUR_BE" "$CUR_FE"
+    # Deploying the recorded commit again (a new build, or after exit 14) must not make it its own rollback target.
+    if [ "$sha" = "$CUR_SHA" ]; then CUR_SHA="$PREV_SHA"; CUR_BE="$PREV_BE"; CUR_FE="$PREV_FE"; fi
+    write_state "$sha" "$be" "$fe" "$CUR_SHA" "$CUR_BE" "$CUR_FE" || state_not_recorded "$sha"
     note "deploy ok: $sha"
     return 0
   fi
@@ -214,12 +248,24 @@ do_deploy() { # <sha> <backend digest> <frontend digest>
 }
 
 do_rollback() {
+  local backend_id running=""
   setup
-  [ -n "$PREV_SHA" ] || die "no previous version recorded; nothing to roll back to"
+  [ -n "$CUR_SHA" ] || die "no version recorded; nothing to roll back to"
   config_ok || die "compose configuration is invalid. $CONFIG_HINT"
+  # After exit 14 (live but not recorded) or exit 11 the running version is newer than the recorded one. One step back from it
+  # is CURRENT; PREVIOUS would skip a version that is known to be good.
+  backend_id="$("${COMPOSE[@]}" ps -q backend 2>/dev/null | head -1 || true)"
+  if [ -n "$backend_id" ]; then running="$(docker inspect -f '{{.Config.Image}}' "$backend_id" 2>/dev/null || true)"; fi
+  if [ -n "$running" ] && [ "$running" != "$IMAGE_BASE/backend@$CUR_BE" ]; then
+    note "the running backend is not the recorded version; rolling back to the recorded $CUR_SHA"
+    if redeploy "$CUR_SHA" "$CUR_BE" "$CUR_FE"; then note "rollback ok: $CUR_SHA"; return 0; fi
+    echo "error: rollback to $CUR_SHA failed; inspect the stack on the host" >&2
+    exit 11
+  fi
+  [ -n "$PREV_SHA" ] || die "no previous version recorded; nothing to roll back to"
   note "rolling back from $CUR_SHA to $PREV_SHA"
   if redeploy "$PREV_SHA" "$PREV_BE" "$PREV_FE"; then
-    write_state "$PREV_SHA" "$PREV_BE" "$PREV_FE" "" "" ""
+    write_state "$PREV_SHA" "$PREV_BE" "$PREV_FE" "" "" "" || state_not_recorded "$PREV_SHA"
     note "rollback ok: $PREV_SHA"
     return 0
   fi
