@@ -3,9 +3,10 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia } from 'pinia'
 import App from './App.vue'
 import api from './api'
+import { fetchSupportEnabled } from './supportApi'
 
 vi.mock('./api', () => ({ default: { get: vi.fn(), post: vi.fn(), put: vi.fn(), delete: vi.fn() } }))
-vi.mock('./supportApi', () => ({ askSupport: vi.fn() }))
+vi.mock('./supportApi', () => ({ askSupport: vi.fn(), fetchSupportEnabled: vi.fn() }))
 
 let wrapper
 const button = text => wrapper.findAll('button').find(b => b.text() === text)
@@ -56,10 +57,35 @@ beforeEach(() => {
   })
   api.put.mockResolvedValue({ data: { data: { id: 99 } } })
   api.delete.mockResolvedValue({ data: { data: null } })
+  fetchSupportEnabled.mockResolvedValue(true)
 })
 afterEach(() => {
   wrapper.unmount()
   document.body.innerHTML = ''
+})
+
+describe('support assistant entry point', () => {
+  const launcher = () => wrapper.find('.support__launcher')
+
+  it('is shown when the deployment offers the assistant', async () => {
+    await mountApp()
+    expect(launcher().exists()).toBe(true)
+  })
+
+  it('is absent when the assistant is turned off, and the shop still works', async () => {
+    fetchSupportEnabled.mockResolvedValue(false)
+    await mountApp()
+    expect(launcher().exists()).toBe(false)
+    expect(wrapper.text()).toContain('Tea')
+  })
+
+  it('is absent without an error message when the status cannot be read', async () => {
+    fetchSupportEnabled.mockRejectedValue(new Error('network'))
+    await mountApp()
+    expect(launcher().exists()).toBe(false)
+    expect(wrapper.findAll('.toast')).toHaveLength(0)
+    expect(wrapper.text()).toContain('Tea')
+  })
 })
 
 describe('authentication UI', () => {

@@ -34,6 +34,8 @@ Baseline: advanced-v2 @ 1f18fde（已含 B1 044-C1 CORS 修正與 B2 Flyway adop
 | 1.2 GHCR 映像可見度 | **Public** |
 | 1.3 正式網域 | **DuckDNS**，網域為 `whitehot0321.duckdns.org`（使用者已自行完成 DuckDNS 註冊；DuckDNS 的 update token 是機密，只存放在未來 VM 本機的動態更新腳本裡，不進 repo/Notion/對話紀錄）。目前該網域尚未綁定任何 IP（VM 還不存在），等 VM 有公網 IP 後才需要手動或用排程腳本更新。 |
 
+> **2027-01-02 更新：1.1 已改變。** owner 同意先關閉客服上線，之後改用 Claude Haiku 5.5，Ollama 只留作 embedding。本檔中因「維持自架 Ollama」而寫的 VM 記憶體需求與「不需要 `ANTHROPIC_API_KEY`」不再適用，見 [123](123-support-off-switch.md)。
+
 以下 1.1-1.3 的取捨分析保留作為決策依據紀錄；決策本身以上表為準。
 
 ## 1. 待決策（B2 開始前，使用者裁定）

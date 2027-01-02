@@ -52,9 +52,13 @@ public class EmbeddingIndexService {
      * Re-indexes a single product by id and refreshes the in-memory retrieval cache, so it is
      * immediately answerable by the AI customer service. Safe to call after create/update; any
      * failure (LLM unavailable, DB unavailable) is logged and swallowed rather than propagated,
-     * since indexing is a best-effort side effect and must not block the product write.
+     * since indexing is a best-effort side effect and must not block the product write. Does nothing while the
+     * assistant is disabled: the startup pass re-embeds changed products once it is enabled again.
      */
     public void indexProduct(String productId) {
+        if (llmClient.isDisabled()) {
+            return;
+        }
         IndexableDoc doc;
         try {
             doc = productRepository.findByIdForIndexing(productId);
@@ -78,8 +82,12 @@ public class EmbeddingIndexService {
 
     public void removeProduct(String productId) {
         try {
+            // Also while the assistant is disabled: the startup pass never deletes product rows, so a row left here
+            // would take up a search result slot once it is enabled again.
             docEmbeddingRepository.delete("product", productId);
-            retrievalService.reload();
+            if (!llmClient.isDisabled()) {
+                retrievalService.reload();
+            }
         } catch (DataAccessException ex) {
             log.warn("商品 {} 已下架，但無法移除其即時索引", productId, ex);
         }

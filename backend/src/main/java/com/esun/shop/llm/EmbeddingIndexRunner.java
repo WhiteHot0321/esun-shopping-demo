@@ -59,6 +59,11 @@ public class EmbeddingIndexRunner implements ApplicationRunner {
 
     @Override
     public void run(ApplicationArguments args) {
+        if (llmClient.isDisabled()) {
+            // startupPassFinished stays false, which also keeps retryUntilReady() idle.
+            log.info("AI 客服未啟用（llm.provider=none），不建立 embedding 索引");
+            return;
+        }
         try {
             indexAll();
         } finally {

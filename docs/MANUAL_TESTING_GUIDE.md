@@ -77,7 +77,7 @@ $b = New-Object byte[] 48; [Security.Cryptography.RandomNumberGenerator]::Create
 - 後端在本機執行，所以 `DB_HOST` 保持 `localhost`、`OLLAMA_BASE_URL` 保持 `http://localhost:11434`。
 - `DB_NAME` 保持 `esun_shop`：初始化 SQL 直接寫死 `USE esun_shop`。
 - 要測付款（場景 7），另外加上 `PAYMENT_PROVIDER=sandbox`，並把 `PAYMENT_CALLBACK_SECRET` 設為至少 16 字元的隨機值。預設是 `none`，不能付款。
-- `LLM_PROVIDER` 只支援 `ollama`（預設）與 `claude`（尚未實作，回 501）。**不要設成 `none`**：沒有對應的實作，後端會無法啟動（待實測）。不用客服時保留 `ollama`，再加 `LLM_INDEXING_ENABLED=false` 即可。
+- `LLM_PROVIDER` 支援 `ollama`（預設）、`none`（不提供客服，畫面沒有「AI 客服」按鈕）與 `claude`（尚未實作，回 501）。不用客服時設成 `none`。
 
 ### 1.2 檢查 Docker 環境
 
@@ -876,7 +876,6 @@ docker compose logs mysql --tail 50
 
 | 項目 | 為什麼還不能確定 |
 |---|---|
-| `LLM_PROVIDER=none` 時後端無法啟動 | 由 `LlmClient` 的條件註冊推得，沒有啟動過 |
 | 2.3、9.2 與升級管理員的 `docker compose exec` 指令 | 只用替代 shell 驗證過引號與管線，沒有對真實容器執行 |
 | 場景 5B：兩個視窗的提示訊息與順序 | 由前後端程式碼推得 |
 | 場景 6B：離線後「重試未確認訂單」 | 由前端程式碼推得 |

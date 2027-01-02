@@ -56,7 +56,7 @@ esun-shopping/
 ├─ frontend/                     Vue 3 + Vite SPA；Dockerfile 以 Caddy 提供靜態檔並反向代理 /api
 ├─ docker-compose.yml            開發：MySQL + Redis + Ollama
 ├─ docker-compose.demo.yml       展示：MySQL + 後端 + 前端（一鍵）
-├─ docker-compose.prod.yml       正式：Caddy + 後端 + MySQL + Redis + Ollama（另有 monitoring / alerting / tunnel overlay）
+├─ docker-compose.prod.yml       正式：Caddy + 後端 + MySQL + Redis，Ollama 可選（另有 monitoring / alerting / tunnel overlay）
 ├─ monitoring/                   Prometheus、Alertmanager、Grafana 設定
 ├─ scripts/                      部署、備份、初始化腳本與其測試
 ├─ bench/                        k6 負載測試與 SQL 效能量測
@@ -147,7 +147,7 @@ esun-shopping/
 | 會員 | `/api/member/profile`、`/api/member/addresses/*`、`/api/admin/members/*` |
 | 評論／推薦 | `/api/products/{id}/reviews`、`/api/seller/reviews/*`、`/api/recommendations` |
 | 優惠券／稽核 | `/api/admin/coupons/*`、`/api/admin/audit-logs` |
-| AI 客服 | `POST /api/support/ask` |
+| AI 客服 | `POST /api/support/ask`、`GET /api/support/status` |
 
 完整、可試打的清單以 Swagger UI 為準。
 
@@ -458,7 +458,7 @@ curl -s http://localhost:11434/api/tags
 
 | 環境變數（屬性） | 預設 | 說明 |
 |---|---|---|
-| `LLM_PROVIDER`（`llm.provider`） | `ollama` | `ollama` 或 `claude`（後者目前為 stub，回 501） |
+| `LLM_PROVIDER`（`llm.provider`） | `ollama`（正式 compose 為 `none`） | `ollama`、`none`（不提供客服：前端不顯示入口，也不建立索引）或 `claude`（目前為 stub，回 501） |
 | `LLM_INDEXING_ENABLED`（`llm.indexing.enabled`） | `true` | 啟動時是否建立／更新 embedding 索引；展示堆疊設為 `false` |
 | `OLLAMA_BASE_URL`（`llm.ollama.base-url`） | `http://localhost:11434` | Ollama 位址；開發堆疊的埠可用 `OLLAMA_PORT` 改 |
 | `OLLAMA_CHAT_MODEL`（`llm.ollama.chat-model`） | `qwen3:8b` | 對話模型（訂單查詢需要支援 tools 的模型） |
@@ -508,6 +508,8 @@ curl -s http://localhost:11434/api/tags
 
 ### API 範例
 
+`GET /api/support/status`（公開）回傳 `{"enabled": true|false}`，前端依它決定是否顯示客服入口；它只反映設定，不代表模型目前可用。
+
 ```
 POST /api/support/ask
 {
@@ -529,7 +531,7 @@ POST /api/support/ask
 
 `sources[].similarity` 沿用舊欄位名稱，內容是目前檢索模式的分數（vector 為餘弦相似度、hybrid 為 RRF 分數、bm25 為 BM25 分數），只用於同一次回答內排序。
 
-錯誤情境：問題為空或超過 500 字 → 400；帶了無效的 `Authorization` → 401；Ollama 無法連線或逾時 → 503；切換為 Claude 但尚未實作 → 501。
+錯誤情境：問題為空或超過 500 字 → 400；帶了無效的 `Authorization` → 401；Ollama 無法連線或逾時 → 503；`LLM_PROVIDER=none` → 404；切換為 Claude 但尚未實作 → 501。
 
 ### 切換為 Claude API
 
