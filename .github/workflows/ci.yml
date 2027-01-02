@@ -26,8 +26,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4.9.1
         with:
           distribution: temurin
           java-version: '17'
@@ -49,7 +49,7 @@ jobs:
           done
       - name: Upload backend reports
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: backend-reports
           path: |
@@ -62,8 +62,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: '^24.15.0'
           cache: npm
@@ -89,7 +89,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       # Trivy silently stops applying an expired exception, so an expiry otherwise surfaces as a red gate on some unrelated
       # push. Annotate 14 days ahead instead (docs/tasks/086). It never fails on a date, only on a file it cannot parse, and it
       # runs before the scan so the warning is still there when the scan is red.
@@ -124,7 +124,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Validate Compose files (dummy, non-secret values)
         run: |
           cat > ci.env <<'EOF'
@@ -142,6 +142,9 @@ jobs:
           docker compose -f docker-compose.prod.yml -f docker-compose.tunnel.yml -f docker-compose.monitoring.yml --env-file ci.env config -q
           # The demo stack must work with no env file at all (that is its point).
           docker compose -f docker-compose.demo.yml config -q
+      # Alert rules with their unit tests, both Alertmanager configs, and the alerting overlay's fail-closed wiring.
+      - name: Test the monitoring configuration
+        run: bash scripts/test/monitoring-config.test.sh
       - name: Validate the Caddyfile
         run: >
           docker run --rm -v "$PWD/frontend/Caddyfile:/etc/caddy/Caddyfile:ro" caddy:2-alpine
@@ -153,11 +156,11 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Lint the deploy scripts
         run: |
-          for f in scripts/deploy-vm.sh scripts/esun-deploy-entry scripts/vm-bootstrap.sh scripts/test/deploy-vm.test.sh scripts/check-trivy-expiry.sh scripts/test/trivy-expiry.test.sh; do bash -n "$f"; done
-          shellcheck -x scripts/deploy-vm.sh scripts/esun-deploy-entry scripts/vm-bootstrap.sh scripts/test/deploy-vm.test.sh scripts/check-trivy-expiry.sh scripts/test/trivy-expiry.test.sh
+          for f in scripts/deploy-vm.sh scripts/esun-deploy-entry scripts/vm-bootstrap.sh scripts/test/deploy-vm.test.sh scripts/check-trivy-expiry.sh scripts/test/trivy-expiry.test.sh scripts/test/monitoring-config.test.sh; do bash -n "$f"; done
+          shellcheck -x scripts/deploy-vm.sh scripts/esun-deploy-entry scripts/vm-bootstrap.sh scripts/test/deploy-vm.test.sh scripts/check-trivy-expiry.sh scripts/test/trivy-expiry.test.sh scripts/test/monitoring-config.test.sh
       - name: Run the stubbed deploy tests
         run: bash scripts/test/deploy-vm.test.sh
 
@@ -166,11 +169,11 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
-      - uses: docker/setup-buildx-action@v3
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
       # Build only (no push) so pull requests and forks verify the image without credentials.
       - name: Build backend image
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
         with:
           context: backend
           file: backend/Dockerfile
@@ -183,7 +186,7 @@ jobs:
           cache-from: type=gha,scope=backend
           cache-to: type=gha,mode=max,scope=backend
       - name: Build frontend image
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
         with:
           context: frontend
           file: frontend/Dockerfile
@@ -226,15 +229,15 @@ jobs:
       backend_digest: ${{ steps.push_backend.outputs.digest }}
       frontend_digest: ${{ steps.push_frontend.outputs.digest }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: docker/setup-buildx-action@v3
-      - uses: docker/login-action@v3
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
+      - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
       - id: meta_backend
-        uses: docker/metadata-action@v5
+        uses: docker/metadata-action@c299e40c65443455700f0fdfc63efafe5b349051 # v5.10.0
         with:
           images: ${{ env.IMAGE }}
           tags: |
@@ -242,7 +245,7 @@ jobs:
             type=semver,pattern={{version}}
             type=sha,format=long
       - id: meta_frontend
-        uses: docker/metadata-action@v5
+        uses: docker/metadata-action@c299e40c65443455700f0fdfc63efafe5b349051 # v5.10.0
         with:
           images: ${{ env.FRONTEND_IMAGE }}
           tags: |
@@ -253,7 +256,7 @@ jobs:
       # metadata-action include org.opencontainers.image.revision=<commit>, which the VM compares with the sha it deploys.
       - name: Build and push backend image
         id: push_backend
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
         with:
           context: backend
           file: backend/Dockerfile
@@ -269,7 +272,7 @@ jobs:
           cache-to: type=gha,mode=max,scope=backend
       - name: Build and push frontend image
         id: push_frontend
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
         with:
           context: frontend
           file: frontend/Dockerfile
@@ -309,7 +312,7 @@ jobs:
           trivy image --format cyclonedx --output "sbom-backend-${backend_digest#sha256:}.cdx.json" "$BACKEND_REF"
           trivy image --format cyclonedx --output "sbom-frontend-${frontend_digest#sha256:}.cdx.json" "$FRONTEND_REF"
       - name: Upload SBOMs
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: sbom-${{ github.sha }}
           path: sbom-*.cdx.json

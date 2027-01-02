@@ -38,6 +38,8 @@ assert_no_log() { if grep -qE -- "$2" "$T/stub/log" 2>/dev/null; then bad "$1 (l
 count_log() { grep -cE -- "$1" "$T/stub/log" 2>/dev/null || true; }
 line_of() { grep -nE -- "$1" "$T/stub/log" | head -1 | cut -d: -f1; }
 state_val() { grep -E "^$1=" "$T/state/state" 2>/dev/null | cut -d= -f2-; }
+# A preparation step that fails must say why; otherwise only the assertions after it fail, with no cause in the log.
+require_setup() { if [ "$RC" != 0 ]; then bad "preparation: $1 (rc=$RC)"; printf '%s\n' "$OUT"; fi; }
 head_sha() { git -C "$T/repo" rev-parse HEAD; }
 
 make_fixture() {
@@ -101,13 +103,13 @@ EOF
   )
   SHA1="$(git -C "$T/repo" rev-parse HEAD~2)"; SHA2="$(git -C "$T/repo" rev-parse HEAD~1)"; SHA3="$(git -C "$T/repo" rev-parse HEAD)"
   git -C "$T/repo" checkout -q --detach "$SHA1"   # like a fresh bootstrap clone: not at any deployed version
-  printf 'DB_NAME=esun\nDOMAIN=shop.example.com   # real hostname\n' > "$T/repo/.env.prod"
+  printf 'DB_NAME=esun\nDB_PASSWORD=fixture-root-3f9c1a7e\nDOMAIN=shop.example.com   # real hostname\n' > "$T/repo/.env.prod"
   chmod 600 "$T/repo/.env.prod"
 }
 
 # run_deploy <script args...> (extra env via the STUB_* variables exported by the caller)
 run_deploy() {
-  OUT="$(env REPO_DIR="$T/repo" ENV_FILE="$T/repo/.env.prod" STATE_DIR="$T/state" HEALTH_TIMEOUT=1 FIRST_DEPLOY_HEALTH_TIMEOUT=1 \
+  OUT="$(env REPO_DIR="$T/repo" ENV_FILE="$T/repo/.env.prod" STATE_DIR="$T/state" HEALTH_TIMEOUT=2 FIRST_DEPLOY_HEALTH_TIMEOUT=2 \
         HEALTH_INTERVAL=0.2 BACKUP_PASSPHRASE_FILE="$T/repo/.backup-passphrase" BACKUP_DIR="$T/repo/backups" \
         STUB_DIR="$T/stub" STUB_LOG="$T/stub/log" PATH="$T/stubbin:$PATH" bash "$DEPLOY" "$@" 2>&1)"
   RC=$?
@@ -115,7 +117,7 @@ run_deploy() {
 
 # Same, but nobody is reading the output any more: `true` exits at once, as a dropped SSH session does.
 run_deploy_disconnected() {
-  env REPO_DIR="$T/repo" ENV_FILE="$T/repo/.env.prod" STATE_DIR="$T/state" HEALTH_TIMEOUT=1 FIRST_DEPLOY_HEALTH_TIMEOUT=1       HEALTH_INTERVAL=0.2 BACKUP_PASSPHRASE_FILE="$T/repo/.backup-passphrase" BACKUP_DIR="$T/repo/backups"       STUB_DIR="$T/stub" STUB_LOG="$T/stub/log" PATH="$T/stubbin:$PATH" bash "$DEPLOY" "$@" 2>&1 | true
+  env REPO_DIR="$T/repo" ENV_FILE="$T/repo/.env.prod" STATE_DIR="$T/state" HEALTH_TIMEOUT=2 FIRST_DEPLOY_HEALTH_TIMEOUT=2       HEALTH_INTERVAL=0.2 BACKUP_PASSPHRASE_FILE="$T/repo/.backup-passphrase" BACKUP_DIR="$T/repo/backups"       STUB_DIR="$T/stub" STUB_LOG="$T/stub/log" PATH="$T/stubbin:$PATH" bash "$DEPLOY" "$@" 2>&1 | true
   RC="${PIPESTATUS[0]}"; OUT=""
 }
 
@@ -221,11 +223,27 @@ run_deploy deploy "$SHA2" "sha256:zz" "$FE1";        assert_eq "malformed backen
 run_deploy deploy "$SHA2" "$GOOD1";                  assert_eq "missing argument refused" "$RC" 1
 run_deploy frobnicate;                               assert_eq "unknown command refused" "$RC" 1
 
-echo "== 8. manual rollback goes to the previous version once"
+echo "== 7b. a missing or well-known MySQL root password stops a deploy, never a rollback"
 make_fixture
 STUB_REVISION="$SHA2" run_deploy deploy "$SHA2" "$GOOD1" "$FE1"
 touch "$T/stub/has_volume"
 STUB_REVISION="$SHA3" run_deploy deploy "$SHA3" "$GOOD2" "$FE2"
+require_setup "second deploy"
+for weak in '' 123456 '"Password"' root changeme change-me-root-password; do
+  printf 'DB_NAME=esun\nDB_PASSWORD=%s\nDOMAIN=shop.example.com\n' "$weak" > "$T/repo/.env.prod"; : > "$T/stub/log"
+  STUB_REVISION="$SHA3" run_deploy deploy "$SHA3" "$GOOD2" "$FE2"
+  if [ "$RC" = 1 ] && grep -q 'DB_PASSWORD (MySQL root)' <<<"$OUT" && [ "$(count_log '^UP ')" = 0 ]; then ok "refused: '$weak'"; else bad "refused: '$weak' (rc=$RC)"; fi
+done
+run_deploy rollback
+assert_eq "rollback still works with a weak password" "$RC" 0
+
+echo "== 8. manual rollback goes to the previous version once"
+make_fixture
+STUB_REVISION="$SHA2" run_deploy deploy "$SHA2" "$GOOD1" "$FE1"
+require_setup "first deploy"
+touch "$T/stub/has_volume"
+STUB_REVISION="$SHA3" run_deploy deploy "$SHA3" "$GOOD2" "$FE2"
+require_setup "second deploy"
 : > "$T/stub/log"
 run_deploy rollback
 assert_eq "exit 0" "$RC" 0

@@ -137,6 +137,16 @@ redeploy() { # <sha> <backend digest> <frontend digest>
   health_gate "$HEALTH_TIMEOUT"
 }
 
+# DB_PASSWORD is the MySQL root password. The backend never receives it (it logs in as APP_DB_USERNAME), so its own startup
+# check cannot see it. Checked before a deploy only: a rollback must stay possible. Never prints the value.
+require_strong_root_password() {
+  local v; v="$(envval DB_PASSWORD)"
+  [ -n "$v" ] || die "DB_PASSWORD (MySQL root) is empty in $ENV_FILE"
+  case "${v,,}" in
+    123456|password|root|changeme|*change-me*|*your-secret*) die "DB_PASSWORD (MySQL root) in $ENV_FILE is a well-known default or a placeholder. On an existing database change it in MySQL first (ALTER USER), then here" ;;
+  esac
+}
+
 setup() {
   [ -d "$REPO_DIR/.git" ] || die "$REPO_DIR is not a git checkout"
   [ -f "$ENV_FILE" ] || die "cannot read $ENV_FILE"
@@ -159,6 +169,7 @@ do_deploy() { # <sha> <backend digest> <frontend digest>
   [[ "$sha" =~ $SHA_RE ]] || die "first argument must be a 40-character lowercase commit sha"
   if [[ ! "$be" =~ $DIGEST_RE ]] || [[ ! "$fe" =~ $DIGEST_RE ]]; then die "image arguments must be sha256:<64 hex> digests"; fi
   setup
+  require_strong_root_password
   if [ -z "$CUR_SHA" ]; then first=1; timeout="$FIRST_DEPLOY_HEALTH_TIMEOUT"; note "no last known good version recorded: this is a first deploy (no rollback target)"; fi
 
   git fetch --quiet "$GIT_REMOTE" "+refs/heads/$DEPLOY_BRANCH:refs/remotes/$GIT_REMOTE/$DEPLOY_BRANCH" || die "git fetch failed"

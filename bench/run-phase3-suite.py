@@ -4,7 +4,7 @@ database after every workload. Nothing here touches the user's compose MySQL/Red
 
 Usage: python bench/run-phase3-suite.py [--skip-build] [normal deadlock soldout coupon ...]
 """
-import json, os, re, subprocess, sys, time, urllib.request, pathlib, shutil
+import json, os, re, secrets, subprocess, sys, time, urllib.request, pathlib, shutil
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 DB_PORT, APP_PORT, CONTAINER = 3317, 8081, 'esun-mysql-k6-suite'
@@ -73,7 +73,9 @@ def start_backend():
     # Pin every connection setting so a DB_*/REDIS_* variable in the caller's shell can never redirect the run.
     env = {**os.environ, 'DB_HOST': 'localhost', 'DB_PORT': str(DB_PORT), 'DB_NAME': 'esun_shop', 'DB_USERNAME': 'root',
            'DB_PASSWORD': '123456', 'SERVER_PORT': str(APP_PORT), 'STOCK_REDIS_ENABLED': 'false',
-           'REDIS_HOST': 'localhost', 'REDIS_PORT': '1', 'LLM_INDEXING_ENABLED': 'false'}
+           'REDIS_HOST': 'localhost', 'REDIS_PORT': '1', 'LLM_INDEXING_ENABLED': 'false',
+           # The application has no default for it; a fresh value per run, so nothing depends on the caller's shell.
+           'JWT_SECRET': secrets.token_hex(32)}
     log = open(log_path, 'w', encoding='utf-8')
     proc = subprocess.Popen(['java', '-jar', str(jar)], env=env, stdout=log, stderr=subprocess.STDOUT)
     for _ in range(90):
