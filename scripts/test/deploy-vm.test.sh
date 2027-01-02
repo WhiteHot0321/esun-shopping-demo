@@ -18,6 +18,7 @@ ENTRY="$SCRIPT_DIR/../esun-deploy-entry"
 BASE=ghcr.io/whitehot0321/esun-shopping-demo
 GOOD1="sha256:$(printf '1%.0s' $(seq 64))"
 GOOD2="sha256:$(printf '2%.0s' $(seq 64))"
+GOOD3="sha256:$(printf '5%.0s' $(seq 64))"
 FE1="sha256:$(printf '3%.0s' $(seq 64))"
 FE2="sha256:$(printf '4%.0s' $(seq 64))"
 BAD="sha256:$(printf 'b%.0s' $(seq 64))"
@@ -72,6 +73,7 @@ case "$1" in
   inspect)
     case "$*" in
       *Health.Status*) if [[ "$running" == *bbbbbbbb* ]]; then echo unhealthy; else echo healthy; fi ;;
+      *.Config.Image*) echo "$running" ;;
       *.Name*) echo /esun-mysql-1 ;;
     esac ;;
   volume) [ -f "$STUB_DIR/has_volume" ]; exit $? ;;
@@ -394,8 +396,15 @@ assert_eq "deploy: exit 14" "$RC" 14
 assert_out "says the version is live" "$SHA3 is live and healthy"
 assert_eq "the new backend keeps running (no rollback)" "$(cat "$T/stub/running_backend")" "$BASE/backend@$GOOD2"
 assert_eq "state still names the last recorded version" "$(cat "$T/state/state")" "$before"
+run_deploy rollback
+assert_eq "a rollback now goes one step back, to the recorded version" "$RC/$(cat "$T/stub/running_backend")" "0/$BASE/backend@$GOOD1"
+assert_eq "checkout and state agree with it" "$(head_sha)/$(cat "$T/state/state")" "$SHA2/$before"
 STUB_REVISION="$SHA3" run_deploy deploy "$SHA3" "$GOOD2" "$FE2"
-assert_eq "running the deploy again records it" "$RC/$(state_val CURRENT_SHA)" "0/$SHA3"
+assert_eq "deploying again records it" "$RC/$(state_val CURRENT_SHA)" "0/$SHA3"
+STUB_REVISION="$SHA3" STUB_STATE_FAIL=1 run_deploy deploy "$SHA3" "$GOOD3" "$FE2"
+run_deploy rollback
+assert_eq "with an older version on record too, that one is not used" "$RC/$(cat "$T/stub/running_backend")" "0/$BASE/backend@$GOOD2"
+assert_eq "the record is untouched" "$(state_val CURRENT_BACKEND)/$(state_val PREVIOUS_BACKEND)" "$GOOD2/$GOOD1"
 STUB_STATE_FAIL=1 run_deploy rollback
 assert_eq "rollback: exit 14" "$RC" 14
 

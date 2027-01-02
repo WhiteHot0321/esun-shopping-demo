@@ -53,13 +53,17 @@ Flyway 的輸出可能引用資料列內容（例如 `Duplicate entry '…'`）�
 
 | 檢查 | 結果 |
 |---|---|
-| stub 測試，新腳本（WSL Ubuntu） | 140 通過、0 失敗 |
-| 同一套測試跑舊的 `deploy-vm.sh` | 125 通過、**15 失敗**（都在 M1、L5 的案例） |
+| stub 測試，新腳本（WSL Ubuntu） | 144 通過、0 失敗 |
+| 同一套測試跑舊的 `deploy-vm.sh` | 125 通過、**15 失敗**（都在 M1、L5 的案例；第一版 140 項時量測） |
 | M2，Ubuntu 22.04 與 24.04 容器、真的 `sshd -T`、放入 `50-cloud-init.conf`（`PasswordAuthentication yes`） | 舊片段跑完仍是 `passwordauthentication yes`；新片段為 `no`，重跑結果相同 |
 | M2 的失敗路徑 | 有更早的 drop-in 時 exit 1；設定無效時 exit 1 並移除自己的檔案。`systemctl` 是 stub |
 | `repair` 從舊 checkout 執行 | 安全，見上一節 |
 | actionlint；shellcheck | 無新 finding（shellcheck 容器沒有 `/etc/os-release`，只有既有那行的 SC1091 提示） |
 | 後端、前端測試 | 沒跑，程式碼未動 |
+
+### 獨立審查（Codex）
+
+第 1 輪 FAIL：沒有 P1，一個 P2。exit 14 之後手動 `rollback` 會依舊紀錄退到 `PREVIOUS`，多退一版。修正：`rollback` 先比對執行中的 backend 映像，和紀錄不同就回到 `CURRENT`。新增 4 項測試，第一版腳本會失敗 5 項（含連帶影響）。兩個 P3 指出 stub 測試不能證明真實 Compose 與 sshd 的行為，由階段 1 的 VM 演練補上。
 
 ## 未驗證
 

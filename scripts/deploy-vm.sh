@@ -244,9 +244,21 @@ do_deploy() { # <sha> <backend digest> <frontend digest>
 }
 
 do_rollback() {
+  local backend_id running=""
   setup
-  [ -n "$PREV_SHA" ] || die "no previous version recorded; nothing to roll back to"
+  [ -n "$CUR_SHA" ] || die "no version recorded; nothing to roll back to"
   config_ok || die "compose configuration is invalid. $CONFIG_HINT"
+  # After exit 14 (live but not recorded) or exit 11 the running version is newer than the recorded one. One step back from it
+  # is CURRENT; PREVIOUS would skip a version that is known to be good.
+  backend_id="$("${COMPOSE[@]}" ps -q backend 2>/dev/null | head -1 || true)"
+  if [ -n "$backend_id" ]; then running="$(docker inspect -f '{{.Config.Image}}' "$backend_id" 2>/dev/null || true)"; fi
+  if [ -n "$running" ] && [ "$running" != "$IMAGE_BASE/backend@$CUR_BE" ]; then
+    note "the running backend is not the recorded version; rolling back to the recorded $CUR_SHA"
+    if redeploy "$CUR_SHA" "$CUR_BE" "$CUR_FE"; then note "rollback ok: $CUR_SHA"; return 0; fi
+    echo "error: rollback to $CUR_SHA failed; inspect the stack on the host" >&2
+    exit 11
+  fi
+  [ -n "$PREV_SHA" ] || die "no previous version recorded; nothing to roll back to"
   note "rolling back from $CUR_SHA to $PREV_SHA"
   if redeploy "$PREV_SHA" "$PREV_BE" "$PREV_FE"; then
     write_state "$PREV_SHA" "$PREV_BE" "$PREV_FE" "" "" "" || state_not_recorded "$PREV_SHA"
