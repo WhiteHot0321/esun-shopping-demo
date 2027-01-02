@@ -1,6 +1,7 @@
 package com.esun.shop.service;
 
 import com.esun.shop.exception.BusinessException;
+import com.esun.shop.model.AuditAction;
 import com.esun.shop.model.PayStatus;
 import com.esun.shop.model.PaymentResult;
 import com.esun.shop.model.PaymentStatus;
@@ -17,6 +18,7 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.math.BigDecimal;
+import java.util.LinkedHashMap;
 import java.util.Map;
 
 /**
@@ -40,13 +42,16 @@ public class PaymentCallbackService {
     private final PaymentRepository paymentRepository;
     private final TransactionTemplate transactionTemplate;
     private final MeterRegistry meterRegistry;
+    private final AuditLogService auditLogService;
 
     public PaymentCallbackService(PaymentGateway gateway, PaymentRepository paymentRepository,
-                                  TransactionTemplate transactionTemplate, MeterRegistry meterRegistry) {
+                                  TransactionTemplate transactionTemplate, MeterRegistry meterRegistry,
+                                  AuditLogService auditLogService) {
         this.gateway = gateway;
         this.paymentRepository = paymentRepository;
         this.transactionTemplate = transactionTemplate;
         this.meterRegistry = meterRegistry;
+        this.auditLogService = auditLogService;
     }
 
     /** @param parameters the raw provider callback parameters; only the gateway knows how to authenticate them */
@@ -79,7 +84,7 @@ public class PaymentCallbackService {
             // the trace instead of dropping it, so it can be reconciled.
             if (result == PaymentResult.SUCCESS
                     && (payment.status() == PaymentStatus.INITIATED || payment.status() == PaymentStatus.FAILED)) {
-                return parkForRefund(payment, payment.status(), order, "AMOUNT_MISMATCH", providerRef);
+                return parkForRefund(payment, payment.status(), order, "AMOUNT_MISMATCH", providerRef, amount);
             }
             throw new BusinessException("付款金額與訂單不符", HttpStatus.BAD_REQUEST);
         }
@@ -105,7 +110,7 @@ public class PaymentCallbackService {
         boolean orderCanTakePayment = !"CANCELLED".equals(order.orderStatus())
                 && order.payStatus() == PayStatus.PENDING.ordinal();
         if (!orderCanTakePayment) {
-            return parkForRefund(payment, from, order, refundReason, providerRef);
+            return parkForRefund(payment, from, order, refundReason, providerRef, payment.amount());
         }
         if (from == PaymentStatus.FAILED) {
             // A newer live attempt may exist; close it first so the one-live-attempt constraint holds.
@@ -113,6 +118,7 @@ public class PaymentCallbackService {
         }
         require(paymentRepository.transition(payment.id(), from, PaymentStatus.SUCCEEDED, null, true, providerRef) == 1);
         require(paymentRepository.markOrderPaid(order.orderId()) == 1);
+        audit(AuditAction.PAYMENT_SUCCEEDED, payment, from, PaymentStatus.SUCCEEDED, null, payment.amount(), providerRef);
         log.info("Order {} paid via payment {}", order.orderId(), payment.merchantTradeNo());
         return Outcome.SUCCEEDED;
     }
@@ -124,6 +130,8 @@ public class PaymentCallbackService {
         }
         require(paymentRepository.transition(payment.id(), PaymentStatus.INITIATED, PaymentStatus.FAILED,
                 "PROVIDER_DECLINED", false, providerRef) == 1);
+        audit(AuditAction.PAYMENT_FAILED, payment, PaymentStatus.INITIATED, PaymentStatus.FAILED, "PROVIDER_DECLINED",
+                null, providerRef);
         recordFailureAfterCommit();
         return Outcome.FAILED;
     }
@@ -143,11 +151,30 @@ public class PaymentCallbackService {
     }
 
     private Outcome parkForRefund(Payment payment, PaymentStatus from, OrderPayState order, String reason,
-                                  String providerRef) {
+                                  String providerRef, BigDecimal received) {
         require(paymentRepository.transition(payment.id(), from, PaymentStatus.REFUND_REQUIRED, reason, false,
                 providerRef) == 1);
+        audit(AuditAction.PAYMENT_REFUND_REQUIRED, payment, from, PaymentStatus.REFUND_REQUIRED, reason, received, providerRef);
         log.error("Payment {} for order {} needs a refund: {}", payment.merchantTradeNo(), order.orderId(), reason);
         return Outcome.REFUND_REQUIRED;
+    }
+
+    /**
+     * Same transaction as the ledger change, so one never exists without the other. Only whitelisted fields, never the raw
+     * callback. {@code received} is what the provider says it took: for a wrong amount this is the only place it is stored.
+     */
+    private void audit(AuditAction action, Payment payment, PaymentStatus from, PaymentStatus to, String reason,
+                       BigDecimal received, String providerRef) {
+        Map<String, Object> after = new LinkedHashMap<>();
+        after.put("status", to.name());
+        if (received != null) after.put("receivedAmount", received);
+        if (reason != null) after.put("reason", reason);
+        if (providerRef != null) after.put("providerRef", providerRef);
+        Map<String, Object> before = new LinkedHashMap<>();
+        before.put("status", from.name());
+        before.put("orderId", payment.orderId());
+        before.put("amount", payment.amount());
+        auditLogService.recordSystem("payment:" + payment.provider(), action, payment.merchantTradeNo(), before, after);
     }
 
     /** Rows are locked, so a failed compare-and-set means a bug; abort the whole transaction rather than half-apply. */

@@ -330,6 +330,7 @@ http://localhost:5173
 | `REDIS_HOST` `REDIS_PASSWORD` | Redis | 啟用 `STOCK_REDIS_ENABLED=true` 時必須有密碼 |
 | `CORS_ALLOWED_ORIGINS` | 允許呼叫 API 的前端來源，逗號分隔，如 `https://shop.example.com` | 必填；不接受 `*`、路徑或非 http(s) |
 | `PAYMENT_PROVIDER` | `none`（預設）或 `ecpay` | 禁止 `sandbox`；`ecpay` 需 `ECPAY_*` 全部設定 |
+| `PAYMENT_TIMEOUT_MINUTES` | 未付款訂單幾分鐘後自動取消 | 預設 `0`（不取消），最小 `5`。開啟後，更早的未付款訂單也會在下次檢查時取消 |
 | `API_DOCS_ENABLED` | Swagger／OpenAPI | prod 預設 `false`（404） |
 | `MANAGEMENT_PORT` | 健康檢查埠，預設 `8081` | 不應對外發布 |
 
@@ -505,6 +506,8 @@ curl -s http://localhost:11434/api/tags
 > 同樣地，營運儀表板的查詢索引要手動套用一次 `backend/DB/18_ops_dashboard_indexes.sql`（可重複執行）；Flyway 環境由 `V4__ops_dashboard_indexes.sql` 自動套用。
 >
 > 舊資料修正（付款 FAQ 的「貨到付款」、被存成 `&lt;` 的商品名稱）要手動套用一次 `backend/DB/19_demo_p2_data_fixes.sql`；Flyway 環境由 `V5__demo_p2_data_fixes.sql` 自動套用。
+>
+> 稽核表防竄改（禁止 UPDATE／DELETE 的 trigger）要以 root 手動套用一次 `backend/DB/20_audit_log_append_only.sql`（可重複執行）；Flyway 環境由 `V6__audit_log_append_only.sql` 自動套用。
 
 ### API 範例
 

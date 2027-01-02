@@ -43,6 +43,14 @@ public class OrderRepository {
     private static final String HEADER_SELECT = HEADER_COLUMNS
             + "FROM shop_order o LEFT JOIN shipping_address a ON a.id = o.shipping_address_id ";
     /** Seller scope: the order contains at least one product created by the seller. */
+    /** Parameters: window in minutes, twice the window in minutes, start of the window on the application clock. */
+    private static final String PAST_PAYMENT_DEADLINE = """
+            o.pay_status = 0 AND o.order_status IN ('CREATED', 'CONFIRMED') AND o.price > 0
+              AND o.created_at < NOW() - INTERVAL ? MINUTE
+              AND (o.created_at < NOW() - INTERVAL ? MINUTE
+                   OR NOT EXISTS (SELECT 1 FROM payment p WHERE p.order_id = o.order_id
+                                  AND p.status = 'INITIATED' AND p.created_at >= ?))""";
+
     private static final String SELLER_SCOPE = """
             EXISTS (SELECT 1 FROM order_detail d JOIN product p ON p.product_id = d.product_id
                     WHERE d.order_id = o.order_id AND p.creator_id = ?)
@@ -187,6 +195,25 @@ public class OrderRepository {
             args.add(status);
         }
         return clauses.isEmpty() ? "" : " WHERE " + String.join(" AND ", clauses);
+    }
+
+    /**
+     * Unpaid, still cancellable orders whose payment window has passed, oldest first. An attempt opened within the window
+     * (the buyer may be on the card page right now) postpones it, but never beyond twice the window, so reopening the
+     * payment page cannot hold stock forever. {@code created_at} is a database default, hence the database clock;
+     * payment rows carry the application clock.
+     */
+    public List<String> findUnpaidPastDeadline(int timeoutMinutes, int limit) {
+        return jdbcTemplate.queryForList("SELECT o.order_id FROM shop_order o WHERE " + PAST_PAYMENT_DEADLINE
+                + " ORDER BY o.created_at, o.order_id LIMIT ?", String.class, timeoutMinutes, 2 * timeoutMinutes,
+                LocalDateTime.now().minusMinutes(timeoutMinutes), limit);
+    }
+
+    /** Same rule for one order; call with its row locked. */
+    public boolean isUnpaidPastDeadline(String orderId, int timeoutMinutes) {
+        return !jdbcTemplate.queryForList("SELECT o.order_id FROM shop_order o WHERE " + PAST_PAYMENT_DEADLINE
+                + " AND o.order_id = ?", String.class, timeoutMinutes, 2 * timeoutMinutes,
+                LocalDateTime.now().minusMinutes(timeoutMinutes), orderId).isEmpty();
     }
 
     /** Batch-loads lines for a page of orders (one query, not one per order). */

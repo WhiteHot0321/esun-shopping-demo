@@ -13,7 +13,11 @@ public enum AuditAction {
     COUPON_UPDATE("COUPON"),
     MEMBER_ROLE_CHANGE("MEMBER"),
     MEMBER_DISABLE("MEMBER"),
-    MEMBER_ENABLE("MEMBER");
+    MEMBER_ENABLE("MEMBER"),
+    /** Money events; the target is the merchant trade number and the actor is the provider callback or whoever cancelled. */
+    PAYMENT_SUCCEEDED("PAYMENT"),
+    PAYMENT_FAILED("PAYMENT"),
+    PAYMENT_REFUND_REQUIRED("PAYMENT");
 
     private final String targetType;
 

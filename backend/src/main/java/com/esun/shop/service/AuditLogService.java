@@ -24,6 +24,8 @@ import java.time.format.DateTimeParseException;
  */
 @Service
 public class AuditLogService {
+    /** Actor role of audit and timeline entries that no member caused. */
+    public static final String SYSTEM_ROLE = "SYSTEM";
     private static final int MAX_PAGE_SIZE = 100;
 
     private final AuditLogRepository repository;
@@ -42,10 +44,20 @@ public class AuditLogService {
      * @param after state after the change
      */
     public void record(String actor, Member.Role role, AuditAction action, String targetId, Object before, Object after) {
+        insert(actor, role, null, action, targetId, before, after);
+    }
+
+    /** For changes no member made: scheduled jobs and verified provider callbacks. {@code source} names which one. */
+    public void recordSystem(String source, AuditAction action, String targetId, Object before, Object after) {
+        insert(source, null, SYSTEM_ROLE, action, targetId, before, after);
+    }
+
+    private void insert(String actor, Member.Role role, String fixedRole, AuditAction action, String targetId,
+                        Object before, Object after) {
         if (actor == null || actor.isBlank()) {
             throw new BusinessException("缺少登入憑證", HttpStatus.UNAUTHORIZED);
         }
-        repository.insert(actor, roleName(actor, role), action.name(), action.targetType(), targetId,
+        repository.insert(actor, fixedRole != null ? fixedRole : roleName(actor, role), action.name(), action.targetType(), targetId,
                 toJson(before), toJson(after));
     }
 

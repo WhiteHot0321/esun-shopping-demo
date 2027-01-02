@@ -96,6 +96,9 @@ payment:
   # sandbox: a buyer can report "paid" for their own order - local development/demos ONLY, never production.
   # ecpay: real ECPay AioCheckOut (credit card); needs the ecpay.* settings below.
   provider: ${PAYMENT_PROVIDER:none}
+  # Minutes before an unpaid order is cancelled automatically (stock and coupon are returned). 0 = never. Minimum 5.
+  # Switching it on also cancels every older unpaid order at the next check.
+  timeout-minutes: ${PAYMENT_TIMEOUT_MINUTES:0}
 
 # Secrets come only from the environment; ECPay's public stage test account is documented in docs/tasks/035.
 ecpay:

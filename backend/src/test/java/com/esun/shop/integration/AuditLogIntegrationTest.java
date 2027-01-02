@@ -7,8 +7,10 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.dao.DataAccessException;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
@@ -23,6 +25,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
@@ -385,6 +388,35 @@ class AuditLogIntegrationTest extends AbstractMySqlIntegrationTest {
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(mapper.writeValueAsString(Map.of("productId", id, "productName", "Item " + id,
                         "price", price, "quantity", quantity))));
+    }
+
+    /** V6 / DB script 20: not even SQL can rewrite the trail, and the production database user cannot lift that. */
+    @Test
+    void databaseRefusesToChangeOrDeleteAuditRowsAndTheRuntimeUserCannotLiftThat() {
+        String target = "APPEND-ONLY-" + tag();
+        jdbc.update("INSERT INTO audit_log(actor, actor_role, action, target_type, target_id) "
+                + "VALUES ('a@example.com', 'SELLER', 'PRODUCT_CREATE', 'PRODUCT', ?)", target);
+
+        assertThatThrownBy(() -> jdbc.update("UPDATE audit_log SET actor = 'x' WHERE target_id = ?", target))
+                .rootCause().hasMessageContaining("append-only");
+        assertThatThrownBy(() -> jdbc.update("DELETE FROM audit_log WHERE target_id = ?", target))
+                .rootCause().hasMessageContaining("append-only");
+
+        // Same grants as scripts/mysql-init/10-app-user.sh.
+        JdbcTemplate root = new JdbcTemplate(new DriverManagerDataSource(MYSQL.getJdbcUrl(), "root", MYSQL.getPassword()));
+        root.execute("CREATE USER IF NOT EXISTS 'audit_probe'@'%' IDENTIFIED BY 'audit_probe'");
+        root.execute("GRANT SELECT, INSERT, UPDATE, DELETE, EXECUTE ON `esun\\_shop`.* TO 'audit_probe'@'%'");
+        try {
+            JdbcTemplate app = new JdbcTemplate(new DriverManagerDataSource(MYSQL.getJdbcUrl(), "audit_probe", "audit_probe"));
+            for (String sql : List.of("DELETE FROM audit_log", "UPDATE audit_log SET actor = 'x'", "TRUNCATE TABLE audit_log",
+                    "DROP TRIGGER audit_log_no_delete", "DROP TABLE audit_log")) {
+                assertThatThrownBy(() -> app.execute(sql)).as(sql).isInstanceOf(DataAccessException.class);
+            }
+        } finally {
+            root.execute("DROP USER 'audit_probe'@'%'");
+        }
+        assertThat(jdbc.queryForObject("SELECT actor FROM audit_log WHERE target_id = ?", String.class, target))
+                .isEqualTo("a@example.com");
     }
 
     private ResultActions bulk(String token, Map<String, Object> body) throws Exception {
