@@ -96,6 +96,64 @@
       }
     },
     {
+      "id": 11,
+      "type": "stat",
+      "title": "Ollama",
+      "description": "shop_llm_ollama_up: DOWN = Ollama unreachable or a configured model is missing; only the AI support assistant is affected (runbook: OllamaUnavailable). No data = LLM_PROVIDER is not ollama.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 8,
+        "y": 0,
+        "w": 4,
+        "h": 4
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "0": {
+                  "text": "DOWN",
+                  "color": "red",
+                  "index": 0
+                },
+                "1": {
+                  "text": "UP",
+                  "color": "green",
+                  "index": 1
+                }
+              }
+            }
+          ]
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "max(shop_llm_ollama_up)",
+          "legendFormat": "Ollama",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          }
+        }
+      ],
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "colorMode": "value"
+      }
+    },
+    {
       "id": 3,
       "type": "timeseries",
       "title": "Requests per second",
@@ -105,9 +163,9 @@
         "uid": "prometheus"
       },
       "gridPos": {
-        "x": 8,
+        "x": 12,
         "y": 0,
-        "w": 8,
+        "w": 6,
         "h": 4
       },
       "fieldConfig": {
@@ -138,9 +196,9 @@
         "uid": "prometheus"
       },
       "gridPos": {
-        "x": 16,
+        "x": 18,
         "y": 0,
-        "w": 8,
+        "w": 6,
         "h": 4
       },
       "fieldConfig": {
@@ -164,8 +222,8 @@
     {
       "id": 5,
       "type": "timeseries",
-      "title": "Latency p95 / p99",
-      "description": "",
+      "title": "Latency p95 / p99 (excl. AI)",
+      "description": "Same filter as the HighP95Latency alert: /api/support waits for an LLM for seconds by design.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -185,7 +243,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "histogram_quantile(0.95, sum by (le) (rate(http_server_requests_seconds_bucket{uri!~\"/actuator.*\"}[5m])))",
+          "expr": "histogram_quantile(0.95, sum by (le) (rate(http_server_requests_seconds_bucket{uri!~\"/actuator.*|/api/support.*\"}[5m])))",
           "legendFormat": "p95",
           "datasource": {
             "type": "prometheus",
@@ -194,7 +252,7 @@
         },
         {
           "refId": "B",
-          "expr": "histogram_quantile(0.99, sum by (le) (rate(http_server_requests_seconds_bucket{uri!~\"/actuator.*\"}[5m])))",
+          "expr": "histogram_quantile(0.99, sum by (le) (rate(http_server_requests_seconds_bucket{uri!~\"/actuator.*|/api/support.*\"}[5m])))",
           "legendFormat": "p99",
           "datasource": {
             "type": "prometheus",
