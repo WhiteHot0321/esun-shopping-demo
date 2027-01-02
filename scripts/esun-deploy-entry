@@ -10,6 +10,8 @@
 #   deploy <40 lowercase hex sha> <sha256:64 hex backend digest> <sha256:64 hex frontend digest>
 #   rollback
 set -euo pipefail
+# sshd accepts LANG/LC_* from the client (AcceptEnv), and in some locales [0-9a-f] matches more than ASCII.
+export LC_ALL=C
 
 readonly DEPLOY_SCRIPT=/opt/esun-shopping/scripts/deploy-vm.sh
 readonly SAFE_PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin

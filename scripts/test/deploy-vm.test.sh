@@ -52,7 +52,7 @@ running="$(cat "$STUB_DIR/running_backend" 2>/dev/null || true)"
 case "$1" in
   compose)
     sub=""
-    for a in "$@"; do case "$a" in config|pull|up|ps) sub="$a"; break ;; esac; done
+    for a in "$@"; do case "$a" in config|pull|up|ps|run) sub="$a"; break ;; esac; done
     # What real Compose prints when it cannot parse the env file (observed with v5.5.1): the offending value, on every subcommand.
     if [ "${STUB_ENV_UNPARSABLE:-0}" = 1 ]; then echo 'failed to read .env.prod: line 2: unterminated quoted value "FAKE-LEAKED-VALUE' >&2; exit 1; fi
     case "$sub" in
@@ -62,6 +62,10 @@ case "$1" in
         n=0; while [ -e "$STUB_DIR/hold_up" ] && [ "$n" -lt 300 ]; do sleep 0.1; n=$((n + 1)); done
         printf '%s' "$BACKEND_IMAGE" > "$STUB_DIR/running_backend"
         echo "UP flags=[$*] BACKEND_IMAGE=$BACKEND_IMAGE FRONTEND_IMAGE=$FRONTEND_IMAGE" >> "$STUB_LOG"
+        exit 0 ;;
+      run)
+        echo "RUN flags=[$*] running=$running" >> "$STUB_LOG"
+        if [ "${STUB_MIGRATE_FAIL:-0}" = 1 ]; then echo "ERROR: Duplicate entry 'LEAKED-ROW-VALUE' for key 'x'"; exit 1; fi
         exit 0 ;;
       ps) echo "cid-${*: -1}"; exit 0 ;;
     esac ;;
@@ -80,6 +84,12 @@ echo "curl $*" >> "$STUB_LOG"
 if [[ "$(cat "$STUB_DIR/running_backend" 2>/dev/null)" == *bbbbbbbb* ]]; then printf 503; else printf 200; fi
 EOF
   printf '#!/usr/bin/env bash\nexit 0\n' > "$T/stubbin/flock"
+  # Only the final rename of the state file can be made to fail; every other mv is the real one.
+  cat > "$T/stubbin/mv" <<'EOF'
+#!/usr/bin/env bash
+if [ "${STUB_STATE_FAIL:-0}" = 1 ] && [[ "${*: -1}" == */state ]]; then echo "mv: No space left on device" >&2; exit 1; fi
+PATH=/usr/bin:/bin exec mv "$@"
+EOF
   chmod +x "$T/stubbin/"*
 
   git init -q --bare "$T/remote.git"
@@ -128,6 +138,7 @@ assert_no_log "no backup was attempted" "^backup "
 assert_log "backend started by digest" "BACKEND_IMAGE=$BASE/backend@$GOOD1"
 assert_log "frontend started by digest" "FRONTEND_IMAGE=$BASE/frontend@$FE1"
 assert_log "only backend and caddy are pulled" "compose .*pull backend caddy$"
+assert_no_log "no separate migration step without a database" "^RUN "
 assert_eq "no whole-stack pull" "$(grep -cE 'compose .* pull$' "$T/stub/log")" 0
 assert_log "gate resolves the real hostname to this host over https" "curl .*--resolve shop.example.com:443:127.0.0.1 .*https://shop.example.com/api/products/available"
 assert_no_log "certificate verification is never disabled" "curl (.* )?(-k|--insecure)( |$)"
@@ -140,7 +151,9 @@ touch "$T/stub/has_volume"; : > "$T/stub/log"
 STUB_REVISION="$SHA3" run_deploy deploy "$SHA3" "$GOOD2" "$FE2"
 assert_eq "exit 0" "$RC" 0
 assert_log "backup runs against the running mysql container" "^backup MYSQL_CONTAINER=esun-mysql-1 cmd=backup"
-b="$(line_of '^backup ')"; u="$(line_of '^UP ')"
+b="$(line_of '^backup ')"; u="$(line_of '^UP ')"; m="$(line_of '^RUN ')"
+if [ -n "$b" ] && [ -n "$m" ] && [ -n "$u" ] && [ "$b" -lt "$m" ] && [ "$m" -lt "$u" ]; then ok "migration runs after the backup and before up"; else bad "migration runs after the backup and before up (backup=$b, run=$m, up=$u)"; fi
+assert_log "migration runs alone, while the old backend is still the running one" "^RUN flags=\[.* run --rm --no-deps -T migrate\] running=$BASE/backend@$GOOD1$"
 if [ -n "$b" ] && [ -n "$u" ] && [ "$b" -lt "$u" ]; then ok "backup happens before up"; else bad "backup happens before up (backup line=$b, up line=$u)"; fi
 assert_eq "current is the new version" "$(state_val CURRENT_SHA)" "$SHA3"
 assert_eq "previous is the old version" "$(state_val PREVIOUS_SHA)" "$SHA2"
@@ -349,6 +362,42 @@ assert_eq "good deploy without reader or log: exit 0" "$RC" 0
 assert_eq "good deploy without reader or log: recorded" "$(state_val CURRENT_SHA)" "$SHA3"
 assert_eq "good deploy without reader or log: the new backend is what runs" "$(cat "$T/stub/running_backend")" "$BASE/backend@$GOOD2"
 rm -f "$T/state/deploy.log"
+
+echo "== 14. a failing migration stops the deploy while the running version keeps serving"
+make_fixture
+STUB_REVISION="$SHA2" run_deploy deploy "$SHA2" "$GOOD1" "$FE1"
+touch "$T/stub/has_volume"; : > "$T/stub/log"; before="$(cat "$T/state/state")"
+STUB_MIGRATE_FAIL=1 STUB_REVISION="$SHA3" run_deploy deploy "$SHA3" "$GOOD2" "$FE2"
+assert_eq "exit 13" "$RC" 13
+assert_log "the backup was taken first" "^backup "
+assert_eq "no container was started or replaced" "$(count_log '^UP ')" 0
+assert_eq "the old backend is still the running one" "$(cat "$T/stub/running_backend")" "$BASE/backend@$GOOD1"
+assert_eq "checkout restored" "$(head_sha)" "$SHA2"
+assert_eq "state unchanged" "$(cat "$T/state/state")" "$before"
+assert_out "says a manual repair is needed" "manual repair"
+if grep -q "LEAKED-ROW-VALUE" <<<"$OUT" || grep -q "LEAKED-ROW-VALUE" "$T/state/deploy.log"; then bad "Flyway's output is not in the public log"; else ok "Flyway's output is not in the public log"; fi
+if grep -q "LEAKED-ROW-VALUE" "$T/state/migrate.log"; then ok "Flyway's output is kept on the host"; else bad "Flyway's output is kept on the host"; fi
+assert_eq "migrate.log is private" "$(stat -c '%a' "$T/state/migrate.log")" 600
+: > "$T/stub/log"
+STUB_MIGRATE_FAIL=1 STUB_REVISION="$SHA3" run_deploy deploy "$SHA3" "$GOOD2" "$FE2"
+assert_eq "the next deploy is refused the same way" "$RC" 13
+assert_eq "and still causes no restart" "$(count_log '^UP ')" 0
+STUB_REVISION="$SHA3" run_deploy deploy "$SHA3" "$GOOD2" "$FE2"
+assert_eq "after the repair the same deploy goes through" "$RC" 0
+
+echo "== 15. the version is live but cannot be recorded: not reported as 'nothing was started'"
+make_fixture
+STUB_REVISION="$SHA2" run_deploy deploy "$SHA2" "$GOOD1" "$FE1"
+touch "$T/stub/has_volume"; before="$(cat "$T/state/state")"
+STUB_STATE_FAIL=1 STUB_REVISION="$SHA3" run_deploy deploy "$SHA3" "$GOOD2" "$FE2"
+assert_eq "deploy: exit 14" "$RC" 14
+assert_out "says the version is live" "$SHA3 is live and healthy"
+assert_eq "the new backend keeps running (no rollback)" "$(cat "$T/stub/running_backend")" "$BASE/backend@$GOOD2"
+assert_eq "state still names the last recorded version" "$(cat "$T/state/state")" "$before"
+STUB_REVISION="$SHA3" run_deploy deploy "$SHA3" "$GOOD2" "$FE2"
+assert_eq "running the deploy again records it" "$RC/$(state_val CURRENT_SHA)" "0/$SHA3"
+STUB_STATE_FAIL=1 run_deploy rollback
+assert_eq "rollback: exit 14" "$RC" 14
 
 echo
 echo "passed: $pass, failed: $fail"

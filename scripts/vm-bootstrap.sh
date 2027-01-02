@@ -43,7 +43,14 @@ apt-get update -y
 apt-get install -y ca-certificates curl gnupg ufw git
 
 echo "==> Installing Docker Engine + Compose plugin (official Docker apt repo)"
-if ! command -v docker >/dev/null 2>&1; then
+if command -v docker >/dev/null 2>&1; then
+  # A docker command alone proves nothing: it can be a leftover link or a client without a daemon (seen on WSL, docs/tasks/075).
+  if ! docker info >/dev/null 2>&1 || ! docker compose version >/dev/null 2>&1; then
+    echo "$(command -v docker) exists, but its daemon or the Compose plugin does not answer. Fix or remove it, then re-run." >&2
+    exit 1
+  fi
+  echo "    docker already installed and answering, skipping"
+else
   install -m 0755 -d /etc/apt/keyrings
   curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc
   chmod a+r /etc/apt/keyrings/docker.asc
@@ -53,8 +60,6 @@ if ! command -v docker >/dev/null 2>&1; then
     > /etc/apt/sources.list.d/docker.list
   apt-get update -y
   apt-get install -y docker-ce docker-ce-cli containerd.io docker-compose-plugin
-else
-  echo "    docker already installed, skipping"
 fi
 
 echo "==> Creating non-root deploy user"
@@ -73,16 +78,35 @@ chmod 600 "$AUTH_KEYS"
 chown "$DEPLOY_USER:$DEPLOY_USER" "$AUTH_KEYS"
 
 echo "==> Configuring firewall (22/80/443 only)"
+ufw default deny incoming
+ufw default allow outgoing
 ufw allow OpenSSH
 ufw allow 80/tcp
 ufw allow 443/tcp
 ufw --force enable
 
 echo "==> Hardening SSH (key-only, no root login)"
-SSHD_CONFIG="/etc/ssh/sshd_config"
-sed -i 's/^#\?PasswordAuthentication.*/PasswordAuthentication no/' "$SSHD_CONFIG"
-sed -i 's/^#\?PermitRootLogin.*/PermitRootLogin no/' "$SSHD_CONFIG"
-systemctl reload ssh || systemctl reload sshd
+# sshd keeps the FIRST value it reads, and Ubuntu's sshd_config starts by including sshd_config.d/*.conf in name order. Cloud
+# images ship 50-cloud-init.conf there, often with "PasswordAuthentication yes", so editing sshd_config itself can change nothing.
+SSHD_DROPIN="/etc/ssh/sshd_config.d/00-esun-hardening.conf"
+install -d -m 0755 /etc/ssh/sshd_config.d /run/sshd   # sshd -t/-T need /run/sshd, which is missing while ssh is socket-activated
+printf 'PasswordAuthentication no\nKbdInteractiveAuthentication no\nPermitRootLogin no\n' > "$SSHD_DROPIN"
+chmod 0644 "$SSHD_DROPIN"
+if ! sshd -t; then
+  rm -f "$SSHD_DROPIN"
+  echo "sshd rejects its configuration; $SSHD_DROPIN was removed again and sshd was not reloaded." >&2
+  exit 1
+fi
+# Inactive means socket activation with nobody connected: the next connection reads the new files anyway.
+if systemctl is-active --quiet ssh; then systemctl reload ssh; fi
+# Check what sshd will really do, not what the file says.
+sshd_effective="$(sshd -T)"
+for want in "passwordauthentication no" "kbdinteractiveauthentication no" "permitrootlogin no"; do
+  if ! grep -qxF "$want" <<<"$sshd_effective"; then
+    echo "SSH hardening is not effective: sshd -T does not report '$want'. Look for an earlier setting in /etc/ssh/sshd_config*." >&2
+    exit 1
+  fi
+done
 
 echo "==> Cloning $REPO_BRANCH into $REPO_DIR"
 if [[ ! -d "$REPO_DIR/.git" ]]; then
