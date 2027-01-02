@@ -30,7 +30,7 @@ class TimestampSerializationIntegrationTest extends AbstractMySqlIntegrationTest
 
     @AfterEach
     void cleanUpFixtures() {
-        jdbc.update("DELETE FROM audit_log WHERE target_id = ?", orderId);
+        // audit_log is append-only (V6); its rows use a random target id, so they can stay.
         jdbc.update("DELETE FROM order_status_history WHERE order_id = ?", orderId);
         jdbc.update("DELETE FROM shop_order WHERE order_id = ?", orderId);
         jdbc.update("DELETE FROM member WHERE email IN (?, ?)", buyerEmail, adminEmail);

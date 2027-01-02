@@ -33,6 +33,8 @@ import java.util.Map;
  */
 @Service
 public class OrderStatusService {
+    static final String PAYMENT_TIMEOUT_ACTOR = "payment-timeout";
+
     private final OrderRepository orderRepository;
     private final StockCacheService stockCacheService;
     private final AuditLogService auditLogService;
@@ -80,6 +82,24 @@ public class OrderStatusService {
                 null, false).get(0);
     }
 
+    /**
+     * Cancels one order whose payment window has passed (stock and coupon go back exactly as in a buyer cancellation).
+     * The rule is evaluated again under the row lock a payment callback also takes, so a payment that commits first wins
+     * and one that arrives later is parked for refund.
+     *
+     * @return false if the order no longer qualifies
+     */
+    @Transactional
+    public boolean cancelUnpaidPastDeadline(String orderId, int timeoutMinutes) {
+        // Plain single-table lock first: lockHeader joins, so its snapshot would date from before the lock was granted and the
+        // check below would not see a payment attempt opened in the meantime.
+        if (paymentRepository.lockOrder(orderId).isEmpty()) return false;
+        OrderHeader header = orderRepository.lockHeader(orderId).orElse(null);
+        if (header == null || !orderRepository.isUnpaidPastDeadline(orderId, timeoutMinutes)) return false;
+        applyTransition(header, OrderStatus.CANCELLED, PAYMENT_TIMEOUT_ACTOR, null);
+        return true;
+    }
+
     // ---- seller / admin ----
 
     public OrderPageResponse listForSeller(String email, Member.Role role, String status, int page, int size) {
@@ -120,6 +140,7 @@ public class OrderStatusService {
 
     // ---- internals ----
 
+    /** @param actorRole null when no member acted (payment timeout) */
     private void applyTransition(OrderHeader locked, OrderStatus target, String actor, Member.Role actorRole) {
         OrderStatus current = OrderStatus.valueOf(locked.status());
         if (!current.canTransitionTo(target)) {
@@ -132,18 +153,28 @@ public class OrderStatusService {
         if (orderRepository.updateStatus(locked.orderId(), current.name(), target.name()) != 1) {
             throw new BusinessException("訂單狀態已被其他人變更，請重新整理", HttpStatus.CONFLICT);
         }
-        orderRepository.insertStatusHistory(locked.orderId(), current.name(), target.name(), actor, actorRole.name());
+        orderRepository.insertStatusHistory(locked.orderId(), current.name(), target.name(), actor,
+                actorRole == null ? AuditLogService.SYSTEM_ROLE : actorRole.name());
         // Same transaction as the status change: the audit row exists if and only if the transition committed.
-        auditLogService.record(actor, actorRole, AuditAction.ORDER_STATUS_CHANGE, locked.orderId(),
+        audit(actor, actorRole, AuditAction.ORDER_STATUS_CHANGE, locked.orderId(),
                 Map.of("status", current.name(), "buyer", locked.memberId()), Map.of("status", target.name()));
         if (target == OrderStatus.CANCELLED) {
             // Order row is already locked: close any open payment attempt and flag money already taken for refund,
             // in the same transaction, so a racing provider callback can only ever observe the cancelled state.
+            paymentRepository.lockSucceeded(locked.orderId()).ifPresent(paid -> audit(actor, actorRole,
+                    AuditAction.PAYMENT_REFUND_REQUIRED, paid.merchantTradeNo(),
+                    Map.of("status", paid.status().name(), "orderId", paid.orderId(), "amount", paid.amount()),
+                    Map.of("status", "REFUND_REQUIRED", "reason", "ORDER_CANCELLED", "receivedAmount", paid.amount())));
             paymentRepository.settleOnCancel(locked.orderId());
             // Coupon row is locked before product rows here exactly as in checkout, so the two cannot deadlock.
             if (locked.couponId() != null) couponService.release(locked.couponId(), locked.memberId());
             restoreStock(locked.orderId());
         }
+    }
+
+    private void audit(String actor, Member.Role role, AuditAction action, String targetId, Object before, Object after) {
+        if (role == null) auditLogService.recordSystem(actor, action, targetId, before, after);
+        else auditLogService.record(actor, role, action, targetId, before, after);
     }
 
     /**

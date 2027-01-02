@@ -87,7 +87,10 @@ const ACTION_LABELS = {
   COUPON_UPDATE: '修改優惠券',
   MEMBER_ROLE_CHANGE: '變更會員角色',
   MEMBER_DISABLE: '停用會員',
-  MEMBER_ENABLE: '啟用會員'
+  MEMBER_ENABLE: '啟用會員',
+  PAYMENT_SUCCEEDED: '付款成功',
+  PAYMENT_FAILED: '付款失敗',
+  PAYMENT_REFUND_REQUIRED: '款項待退款'
 }
 const size = 20
 

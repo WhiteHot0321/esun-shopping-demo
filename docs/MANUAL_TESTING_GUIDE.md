@@ -114,7 +114,7 @@ docker compose up -d
 03_stored_procedures.sql      10_product_management.sql     17_rag_policy_source.sql
 04_add_order_request.sql      11_order_status.sql           18_ops_dashboard_indexes.sql
 04_faq.sql                    12_audit_log.sql              19_demo_p2_data_fixes.sql
-04_member.sql                 13_payment.sql
+04_member.sql                 13_payment.sql                20_audit_log_append_only.sql
 05_password_reset_token.sql   14_coupon.sql
 06_member_profile.sql
 07_shipping_address.sql

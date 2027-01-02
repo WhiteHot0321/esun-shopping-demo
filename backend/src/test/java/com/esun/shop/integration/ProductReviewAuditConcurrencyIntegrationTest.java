@@ -70,8 +70,7 @@ class ProductReviewAuditConcurrencyIntegrationTest extends AbstractMySqlIntegrat
     }
 
     private void cleanFixture() {
-        jdbc.update("DELETE FROM audit_log WHERE target_type = 'REVIEW' AND target_id IN "
-                + "(SELECT id FROM product_review WHERE product_id = ?)", PRODUCT);
+        // audit_log is append-only (V6): its rows stay, and review ids are never reused.
         jdbc.update("DELETE FROM product_review WHERE product_id = ?", PRODUCT);
         jdbc.update("DELETE FROM order_detail WHERE order_id = ?", ORDER);
         jdbc.update("DELETE FROM order_status_history WHERE order_id = ?", ORDER);

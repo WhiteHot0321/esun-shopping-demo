@@ -109,7 +109,10 @@ abstract class AbstractMySqlIntegrationTest {
                     "/docker-entrypoint-initdb.d/18_ops_dashboard_indexes.sql")
             .withCopyFileToContainer(
                     MountableFile.forHostPath("DB/19_demo_p2_data_fixes.sql"),
-                    "/docker-entrypoint-initdb.d/19_demo_p2_data_fixes.sql");
+                    "/docker-entrypoint-initdb.d/19_demo_p2_data_fixes.sql")
+            .withCopyFileToContainer(
+                    MountableFile.forHostPath("DB/20_audit_log_append_only.sql"),
+                    "/docker-entrypoint-initdb.d/20_audit_log_append_only.sql");
 
     static {
         MYSQL.start();

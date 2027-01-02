@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.util.List;
+import java.util.Objects;
 import java.util.stream.Stream;
 import javax.sql.DataSource;
 import org.flywaydb.core.Flyway;
@@ -38,16 +39,17 @@ class FlywayAdoptionIntegrationTest {
     @Container
     static final MySQLContainer<?> INVALID = legacyChain(V1_LEGACY_SCRIPTS);
 
-    // The whole legacy chain, including the scripts that mirror Flyway V2 to V5, as a fresh dev database gets it.
+    // The whole legacy chain, including the scripts that mirror Flyway V2 to V6, as a fresh dev database gets it.
     @Container
     static final MySQLContainer<?> FULL_LEGACY = legacyChain(Stream.concat(V1_LEGACY_SCRIPTS.stream(),
             Stream.of("16_member_admin.sql", "17_rag_policy_source.sql",
-                    "18_ops_dashboard_indexes.sql", "19_demo_p2_data_fixes.sql")).toList());
+                    "18_ops_dashboard_indexes.sql", "19_demo_p2_data_fixes.sql",
+                    "20_audit_log_append_only.sql")).toList());
 
     @Test
     void migratesEmptySchemaAndAdoptsOnlyExactLegacyStructureWithoutChangingData() {
         Flyway emptyFlyway = flyway(dataSource(EMPTY));
-        assertThat(emptyFlyway.migrate().migrationsExecuted).isEqualTo(5);
+        assertThat(emptyFlyway.migrate().migrationsExecuted).isEqualTo(6);
         assertThat(emptyFlyway.migrate().migrationsExecuted).isZero();
         JdbcTemplate emptyJdbc = jdbc(EMPTY);
         assertThat(routineCount(emptyJdbc)).isEqualTo(3);
@@ -100,8 +102,13 @@ class FlywayAdoptionIntegrationTest {
         legacyJdbc.update("UPDATE product SET product_name = '&lt;限量版&gt; 5&quot; &#39;A&#39; &amp; B' WHERE product_id = 'P001'");
         String untouchedName = legacyJdbc.queryForObject("SELECT product_name FROM product WHERE product_id = 'P002'", String.class);
 
+        new FlywayAdoptionConfiguration().flywayMigrationStrategy(dataSource(LEGACY), true)
+                .migrate(Flyway.configure().configuration(flyway(dataSource(LEGACY)).getConfiguration()).target("5").load());
+        // A database at V5 on which somebody already ran script 20 by hand: V6 must still go through.
+        new ResourceDatabasePopulator(new FileSystemResource("DB/20_audit_log_append_only.sql"))
+                .execute(Objects.requireNonNull(jdbcAsRoot(LEGACY).getDataSource()));
         Flyway legacyFlyway = flyway(dataSource(LEGACY));
-        new FlywayAdoptionConfiguration().flywayMigrationStrategy(dataSource(LEGACY), true).migrate(legacyFlyway);
+        assertThat(legacyFlyway.migrate().migrationsExecuted).isEqualTo(1);
         assertThat(legacyJdbc.queryForObject("SELECT quantity FROM product WHERE product_id = 'P001'", Integer.class)).isEqualTo(5);
         assertThat(legacyJdbc.queryForObject("SELECT COUNT(*) FROM flyway_schema_history WHERE success = 1 AND version = '1'", Integer.class)).isEqualTo(1);
         assertThat(legacyJdbc.queryForObject("SELECT COUNT(*) FROM flyway_schema_history WHERE success = 1 AND version = '2'", Integer.class)).isEqualTo(1);
@@ -115,6 +122,7 @@ class FlywayAdoptionIntegrationTest {
         assertThat(legacyJdbc.queryForObject("SELECT product_name FROM product WHERE product_id = 'P002'", String.class))
                 .isEqualTo(untouchedName);
         assertThat(dashboardIndexSignature(legacyJdbc)).isEqualTo(dashboardIndexSignature(emptyJdbc));
+        assertThat(auditTriggerSignature(jdbcAsRoot(LEGACY))).isEqualTo(auditTriggerSignature(jdbcAsRoot(EMPTY)));
         assertThat(legacyFlyway.migrate().migrationsExecuted).isZero();
         assertThat(memberAdminColumnSignature(legacyJdbc)).isEqualTo(memberAdminColumnSignature(emptyJdbc));
         assertThat(memberStatusCheckClause(legacyJdbc)).isEqualTo(memberStatusCheckClause(emptyJdbc));
@@ -137,9 +145,22 @@ class FlywayAdoptionIntegrationTest {
         assertThat(fullLegacyJdbc.queryForObject("SELECT product_name FROM product WHERE product_id = 'P001'", String.class))
                 .isEqualTo("<b>");
 
+        // 20 and V6 must create the same triggers; 20 is run by hand on existing dev databases, as root and possibly twice.
+        new ResourceDatabasePopulator(new FileSystemResource("DB/20_audit_log_append_only.sql"))
+                .execute(Objects.requireNonNull(jdbcAsRoot(FULL_LEGACY).getDataSource()));
+        assertThat(auditTriggerSignature(jdbcAsRoot(FULL_LEGACY))).isEqualTo(auditTriggerSignature(jdbcAsRoot(EMPTY)))
+                .hasSize(2);
+
         // 18 is run by hand on existing dev databases, so a second run must be a no-op.
         new ResourceDatabasePopulator(new FileSystemResource("DB/18_ops_dashboard_indexes.sql")).execute(dataSource(FULL_LEGACY));
         assertThat(dashboardIndexSignature(fullLegacyJdbc)).hasSize(4);
+    }
+
+    private static List<String> auditTriggerSignature(JdbcTemplate jdbc) {
+        return jdbc.queryForList("""
+                SELECT CONCAT_WS('|', trigger_name, action_timing, event_manipulation, event_object_table, action_statement)
+                FROM information_schema.triggers WHERE trigger_schema = 'esun_shop' ORDER BY trigger_name
+                """, String.class);
     }
 
     private static List<String> dashboardIndexSignature(JdbcTemplate jdbc) {
@@ -164,7 +185,8 @@ class FlywayAdoptionIntegrationTest {
         // Task 092: same timezone convention as AbstractMySqlIntegrationTest (server clock and JDBC URL on Asia/Taipei).
         return new MySQLContainer<>("mysql:8.0").withDatabaseName("esun_shop").withUsername("test").withPassword("test")
                 .withUrlParam("serverTimezone", "Asia/Taipei")
-                .withCommand("--character-set-server=utf8mb4", "--collation-server=utf8mb4_unicode_ci", "--character-set-client-handshake=FALSE",
+                // V6 creates triggers as the non-SUPER user "test"; production and development run Flyway as root.
+                .withCommand("--log-bin-trust-function-creators=1", "--character-set-server=utf8mb4", "--collation-server=utf8mb4_unicode_ci", "--character-set-client-handshake=FALSE",
                         "--default-time-zone=+08:00");
     }
 

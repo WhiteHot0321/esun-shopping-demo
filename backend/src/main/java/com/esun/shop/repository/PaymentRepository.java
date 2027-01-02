@@ -66,6 +66,17 @@ public class PaymentRepository {
                 .stream().findFirst();
     }
 
+    /**
+     * The attempt that paid the order, if any; call with the order row locked. A locking read on purpose: the caller's
+     * snapshot may date from before it got the order lock and would miss a payment that committed while it waited. Same
+     * index, hence the same row locks, as the update that follows it.
+     */
+    public Optional<Payment> lockSucceeded(String orderId) {
+        return jdbcTemplate.query(PAYMENT_SELECT.replaceFirst("SELECT", "SELECT /*+ INDEX(payment idx_payment_order) */")
+                        + " WHERE order_id = ? AND status = 'SUCCEEDED' FOR UPDATE",
+                (rs, n) -> map(rs), orderId).stream().findFirst();
+    }
+
     public Optional<Payment> lockById(long id) {
         return jdbcTemplate.query(PAYMENT_SELECT + " WHERE id = ? FOR UPDATE", (rs, n) -> map(rs), id)
                 .stream().findFirst();

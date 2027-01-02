@@ -43,6 +43,7 @@
           <li v-for="(entry, index) in order.timeline" :key="index">
             <span class="timeline__status">{{ statusLabel(entry.toStatus) }}</span>
             <span class="field__hint">{{ formatTime(entry.createdAt) }}</span>
+            <span v-if="entry.actorRole === 'SYSTEM'" class="field__hint">逾時未付款，系統自動取消</span>
           </li>
         </ol>
         <div v-if="paying?.orderId === order.orderId" class="notice pay-box" data-testid="pay-box">

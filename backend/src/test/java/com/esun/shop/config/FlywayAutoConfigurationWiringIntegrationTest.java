@@ -45,7 +45,7 @@ class FlywayAutoConfigurationWiringIntegrationTest {
     void bootAutoConfigurationCreatesFlywayAndAppliesEveryMigrationToAnEmptySchema() {
         assertThat(context.getBeansOfType(Flyway.class)).hasSize(1);
         assertThat(jdbc.queryForList("SELECT version FROM flyway_schema_history WHERE success = 1 AND type = 'SQL' ORDER BY installed_rank",
-                String.class)).containsExactly("1", "2", "3", "4", "5");
+                String.class)).containsExactly("1", "2", "3", "4", "5", "6");
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM information_schema.routines WHERE routine_schema = DATABASE() "
                 + "AND routine_type = 'PROCEDURE' AND routine_name IN ('sp_add_product', 'sp_get_available_products', 'sp_decrease_stock')",
                 Integer.class)).isEqualTo(3);
@@ -82,7 +82,7 @@ class FlywayAutoConfigurationAdoptionWiringIntegrationTest {
     void legacySchemaIsBaselinedThroughTheSpringStrategyBeanAndThenMigratedToLatest() {
         List<Map<String, Object>> history = jdbc.queryForList(
                 "SELECT version, type, success FROM flyway_schema_history ORDER BY installed_rank");
-        assertThat(history).extracting(row -> row.get("version") + ":" + row.get("type")).containsExactly("1:BASELINE", "2:SQL", "3:SQL", "4:SQL", "5:SQL");
+        assertThat(history).extracting(row -> row.get("version") + ":" + row.get("type")).containsExactly("1:BASELINE", "2:SQL", "3:SQL", "4:SQL", "5:SQL", "6:SQL");
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM flyway_schema_history WHERE success = 0", Integer.class)).isZero();
         assertThat(jdbc.queryForObject("SELECT quantity FROM product WHERE product_id = 'P001'", Integer.class)).isEqualTo(5);
         assertThat(WiringFixtures.ragPolicyColumns(jdbc)).isEqualTo(2);
@@ -106,7 +106,8 @@ final class WiringFixtures {
                 .withUsername("test").withPassword("test")
                 // Task 092: same timezone convention as AbstractMySqlIntegrationTest (server clock and JDBC URL on Asia/Taipei).
                 .withUrlParam("serverTimezone", "Asia/Taipei")
-                .withCommand("--character-set-server=utf8mb4", "--collation-server=utf8mb4_unicode_ci",
+                // V6 creates triggers as the non-SUPER user "test"; production and development run Flyway as root.
+                .withCommand("--log-bin-trust-function-creators=1", "--character-set-server=utf8mb4", "--collation-server=utf8mb4_unicode_ci",
                         "--character-set-client-handshake=FALSE", "--default-time-zone=+08:00");
         for (String script : initScripts) {
             container.withCopyFileToContainer(MountableFile.forHostPath("DB/" + script + ".sql"),

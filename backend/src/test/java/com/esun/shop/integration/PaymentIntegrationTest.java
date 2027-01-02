@@ -53,6 +53,8 @@ class PaymentIntegrationTest extends AbstractMySqlIntegrationTest {
     @Autowired MeterRegistry meterRegistry;
     @Autowired TransactionTemplate transactionTemplate;
     @Autowired com.esun.shop.repository.PaymentRepository paymentRepository;
+    @Autowired com.esun.shop.repository.OrderRepository orderRepository;
+    @Autowired com.esun.shop.service.OrderStatusService orderStatusService;
 
     // ---- the vulnerability this feature closes ----
 
@@ -166,6 +168,175 @@ class PaymentIntegrationTest extends AbstractMySqlIntegrationTest {
         Fixture old = fixture(1, 100);
         jdbc.update("UPDATE shop_order SET order_status = 'SHIPPED' WHERE order_id = ?", old.orderId);
         setStatus(old.seller, old.orderId, "DELIVERED").andExpect(status().isOk());
+    }
+
+    // ---- payment timeout (task 119) ----
+
+    private static final int TIMEOUT = 30;
+
+    @Test
+    void unpaidOrderPastItsDeadlineIsCancelledOnceAndReturnsItsStock() throws Exception {
+        Fixture f = fixture(3, 100);
+        String tradeNo = startPayment(f);
+        ageOrder(f.orderId, 31);
+        ageAttempts(f.orderId, 31);
+        assertThat(quantity(f.productId)).isEqualTo(7);
+        assertThat(orderRepository.findUnpaidPastDeadline(TIMEOUT, 1000)).contains(f.orderId);
+
+        assertThat(orderStatusService.cancelUnpaidPastDeadline(f.orderId, TIMEOUT)).isTrue();
+        assertThat(orderStatusService.cancelUnpaidPastDeadline(f.orderId, TIMEOUT)).isFalse();
+
+        assertThat(orderStatus(f.orderId)).isEqualTo("CANCELLED");
+        assertThat(quantity(f.productId)).isEqualTo(10);
+        assertThat(paymentStatus(tradeNo)).isEqualTo("FAILED");
+        assertThat(orderRepository.findUnpaidPastDeadline(TIMEOUT, 1000)).doesNotContain(f.orderId);
+        mvc.perform(get("/api/orders/{id}", f.orderId).header("Authorization", bearer(f.buyer)))
+                .andExpect(jsonPath("$.data.timeline[1].toStatus").value("CANCELLED"))
+                .andExpect(jsonPath("$.data.timeline[1].actorRole").value("SYSTEM"))
+                .andExpect(jsonPath("$.data.payable").value(false));
+        assertThat(jdbc.queryForList("SELECT CONCAT(actor, '|', actor_role) FROM audit_log WHERE target_type = 'ORDER' "
+                + "AND target_id = ?", String.class, f.orderId)).containsExactly("payment-timeout|SYSTEM");
+
+        // The buyer paid after all: the money is recorded for a refund, the order stays cancelled.
+        signedCallback(tradeNo, "300.00", PaymentResult.SUCCESS, "REF-TOO-LATE")
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.outcome").value("REFUND_REQUIRED"));
+        assertThat(orderStatus(f.orderId)).isEqualTo("CANCELLED");
+    }
+
+    @Test
+    void ordersThatMustNotExpireAreLeftAlone() throws Exception {
+        Fixture recent = fixture(1, 100);
+        ageOrder(recent.orderId, 29);
+        Fixture paid = fixture(1, 100);
+        signedCallback(startPayment(paid), "100.00", PaymentResult.SUCCESS, "REF-P").andExpect(status().isOk());
+        ageOrder(paid.orderId, 500);
+        Fixture free = fixture(1, 100);
+        jdbc.update("UPDATE shop_order SET price = 0 WHERE order_id = ?", free.orderId);
+        ageOrder(free.orderId, 500);
+        Fixture shipped = fixture(1, 100);
+        jdbc.update("UPDATE shop_order SET order_status = 'SHIPPED' WHERE order_id = ?", shipped.orderId);
+        ageOrder(shipped.orderId, 500);
+        // The buyer opened the card page a moment ago.
+        Fixture paying = fixture(1, 100);
+        ageOrder(paying.orderId, 45);
+        startPayment(paying);
+
+        for (Fixture f : List.of(recent, paid, free, shipped, paying)) {
+            assertThat(orderRepository.findUnpaidPastDeadline(TIMEOUT, 1000)).doesNotContain(f.orderId);
+            String before = orderStatus(f.orderId);
+            assertThat(orderStatusService.cancelUnpaidPastDeadline(f.orderId, TIMEOUT)).isFalse();
+            assertThat(orderStatus(f.orderId)).isEqualTo(before);
+        }
+        // ...but reopening the payment page cannot hold the stock beyond twice the window.
+        ageOrder(paying.orderId, 61);
+        assertThat(orderStatusService.cancelUnpaidPastDeadline(paying.orderId, TIMEOUT)).isTrue();
+        assertThat(orderStatusService.cancelUnpaidPastDeadline("NO-SUCH-ORDER", TIMEOUT)).isFalse();
+    }
+
+    /** The timeout waits for the row lock, then must judge what was committed meanwhile, not its older snapshot. */
+    @Test
+    void timeoutSeesAPaymentOrANewAttemptThatCommitsWhileItWaits() throws Exception {
+        Fixture paid = fixture(1, 100);
+        String tradeNo = startPayment(paid);
+        ageOrder(paid.orderId, 31);
+        ageAttempts(paid.orderId, 31);
+        assertThat(whileHolding(() -> signedCallback(tradeNo, "100.00", PaymentResult.SUCCESS, "REF-R").andExpect(status().isOk()),
+                () -> orderStatusService.cancelUnpaidPastDeadline(paid.orderId, TIMEOUT))).isFalse();
+        assertThat(orderStatus(paid.orderId)).isEqualTo("CREATED");
+        assertThat(payStatusColumn(paid.orderId)).isEqualTo(1);
+
+        Fixture opening = fixture(1, 100);
+        ageOrder(opening.orderId, 31);
+        assertThat(whileHolding(() -> startPayment(opening),
+                () -> orderStatusService.cancelUnpaidPastDeadline(opening.orderId, TIMEOUT))).isFalse();
+        assertThat(orderStatus(opening.orderId)).isEqualTo("CREATED");
+    }
+
+    // ---- payment audit (task 119) ----
+
+    @Test
+    void everyMoneyEventIsAuditedExactlyOnceTogetherWithTheLedgerChange() throws Exception {
+        Fixture f = fixture(1, 100);
+        String declined = startPayment(f);
+        signedCallback(declined, "100.00", PaymentResult.FAILED, "REF-D").andExpect(status().isOk());
+        signedCallback(declined, "100.00", PaymentResult.FAILED, "REF-D").andExpect(status().isOk());
+        assertThat(paymentAudit(declined)).containsExactly("payment:sandbox|SYSTEM|PAYMENT_FAILED|INITIATED|FAILED|null");
+
+        String mismatch = startPayment(f);
+        signedCallback(mismatch, "99.00", PaymentResult.SUCCESS, "REF-M").andExpect(status().isOk());
+        assertThat(paymentAudit(mismatch))
+                .containsExactly("payment:sandbox|SYSTEM|PAYMENT_REFUND_REQUIRED|INITIATED|REFUND_REQUIRED|99.00");
+
+        String tradeNo = startPayment(f);
+        transactionTemplate.executeWithoutResult(tx -> {
+            try {
+                signedCallback(tradeNo, "100.00", PaymentResult.SUCCESS, "REF-S").andExpect(status().isOk());
+            } catch (Exception ex) {
+                throw new IllegalStateException(ex);
+            }
+            tx.setRollbackOnly();
+        });
+        assertThat(paymentAudit(tradeNo)).isEmpty();
+        signedCallback(tradeNo, "100.00", PaymentResult.SUCCESS, "REF-S").andExpect(status().isOk());
+        signedCallback(tradeNo, "100.00", PaymentResult.SUCCESS, "REF-S").andExpect(status().isOk());
+        assertThat(paymentAudit(tradeNo))
+                .containsExactly("payment:sandbox|SYSTEM|PAYMENT_SUCCEEDED|INITIATED|SUCCEEDED|100.00");
+    }
+
+    @Test
+    void cancellingAPaidOrderAuditsTheRefundEvenIfThePaymentCommittedWhileTheCancelWaited() throws Exception {
+        Fixture f = fixture(1, 100);
+        String tradeNo = startPayment(f);
+        int status = whileHolding(
+                () -> signedCallback(tradeNo, "100.00", PaymentResult.SUCCESS, "REF-W").andExpect(status().isOk()),
+                () -> mvc.perform(post("/api/orders/{id}/cancel", f.orderId).header("Authorization", bearer(f.buyer)))
+                        .andReturn().getResponse().getStatus());
+        assertThat(status).isEqualTo(200);
+        assertThat(paymentStatus(tradeNo)).isEqualTo("REFUND_REQUIRED");
+        assertThat(paymentAudit(tradeNo)).containsExactly(
+                "payment:sandbox|SYSTEM|PAYMENT_SUCCEEDED|INITIATED|SUCCEEDED|100.00",
+                "pay-buyer-" + f.tag + "@example.com|BUYER|PAYMENT_REFUND_REQUIRED|SUCCEEDED|REFUND_REQUIRED|100.00");
+    }
+
+    /** Runs {@code first} in an open transaction, proves {@code second} waits for it, commits, and returns second's result. */
+    private <T> T whileHolding(Callable<?> first, Callable<T> second) throws Exception {
+        CountDownLatch held = new CountDownLatch(1);
+        CountDownLatch commit = new CountDownLatch(1);
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        try {
+            Future<?> holder = pool.submit(() -> transactionTemplate.executeWithoutResult(tx -> {
+                try {
+                    first.call();
+                    held.countDown();
+                    commit.await(20, TimeUnit.SECONDS);
+                } catch (Exception ex) {
+                    throw new IllegalStateException(ex);
+                }
+            }));
+            assertThat(held.await(20, TimeUnit.SECONDS)).isTrue();
+            Future<T> waiter = pool.submit(second);
+            assertThatThrownBy(() -> waiter.get(1, TimeUnit.SECONDS)).isInstanceOf(TimeoutException.class);
+            commit.countDown();
+            holder.get(20, TimeUnit.SECONDS);
+            return waiter.get(20, TimeUnit.SECONDS);
+        } finally {
+            commit.countDown();
+            pool.shutdownNow();
+        }
+    }
+
+    private List<String> paymentAudit(String tradeNo) {
+        return jdbc.queryForList("SELECT CONCAT_WS('|', actor, actor_role, action, before_state->>'$.status', "
+                + "after_state->>'$.status', COALESCE(CAST(after_state->>'$.receivedAmount' AS DECIMAL(12,2)), 'null')) "
+                + "FROM audit_log WHERE target_type = 'PAYMENT' AND target_id = ? ORDER BY id", String.class, tradeNo);
+    }
+
+    private void ageOrder(String orderId, int minutes) {
+        jdbc.update("UPDATE shop_order SET created_at = NOW() - INTERVAL ? MINUTE WHERE order_id = ?", minutes, orderId);
+    }
+
+    private void ageAttempts(String orderId, int minutes) {
+        jdbc.update("UPDATE payment SET created_at = NOW() - INTERVAL ? MINUTE WHERE order_id = ?", minutes, orderId);
     }
 
     private org.springframework.test.web.servlet.ResultActions setStatus(String token, String orderId, String target)
