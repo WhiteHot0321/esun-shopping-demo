@@ -5,7 +5,9 @@ import com.esun.shop.controller.AuditLogController;
 import com.esun.shop.controller.AuthController;
 import com.esun.shop.controller.CartController;
 import com.esun.shop.controller.CouponController;
+import com.esun.shop.controller.MemberAdminController;
 import com.esun.shop.controller.MemberProfileController;
+import com.esun.shop.controller.OpsDashboardController;
 import com.esun.shop.controller.OrderController;
 import com.esun.shop.controller.PaymentController;
 import com.esun.shop.controller.ProductController;
@@ -20,6 +22,8 @@ import com.esun.shop.service.AuditLogService;
 import com.esun.shop.service.AuthService;
 import com.esun.shop.service.CartService;
 import com.esun.shop.service.CouponService;
+import com.esun.shop.service.MemberAdminService;
+import com.esun.shop.service.OpsDashboardService;
 import com.esun.shop.service.OrderService;
 import com.esun.shop.service.OrderStatusService;
 import com.esun.shop.service.PaymentCallbackService;
@@ -62,7 +66,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * real filter + springdoc against every controller with mocked services (no database needed).
  */
 @WebMvcTest(controllers = {AuditLogController.class, AuthController.class, CartController.class,
-        CouponController.class, MemberProfileController.class, OrderController.class, PaymentController.class,
+        CouponController.class, MemberAdminController.class, MemberProfileController.class,
+        OpsDashboardController.class, OrderController.class, PaymentController.class,
         ProductController.class, ProductReviewController.class, RecommendationController.class,
         ShippingAddressController.class, SupportController.class})
 @ImportAutoConfiguration({SpringDocConfiguration.class, SpringDocConfigProperties.class,
@@ -86,6 +91,8 @@ class OpenApiDocsTest {
     @MockitoBean private CartService cartService;
     @MockitoBean private CouponService couponService;
     @MockitoBean private MemberRepository memberRepository;
+    @MockitoBean private MemberAdminService memberAdminService;
+    @MockitoBean private OpsDashboardService opsDashboardService;
     @MockitoBean private OrderService orderService;
     @MockitoBean private OrderStatusService orderStatusService;
     @MockitoBean private PaymentService paymentService;
@@ -161,6 +168,73 @@ class OpenApiDocsTest {
         // spot checks against the documented contract
         assertThat(paths.at("/~1api~1auth~1login/post/security").isMissingNode()).isTrue();
         assertThat(paths.at("/~1api~1orders/post/security").toString()).contains("bearerAuth");
+    }
+
+    /** The list of controllers above is written by hand; a new controller has to be added to it. */
+    @Test
+    void coversEveryController() {
+        var scanner = new org.springframework.context.annotation.ClassPathScanningCandidateComponentProvider(false);
+        scanner.addIncludeFilter(new org.springframework.core.type.filter.AnnotationTypeFilter(
+                org.springframework.web.bind.annotation.RestController.class));
+        assertThat(scanner.findCandidateComponents("com.esun.shop.controller"))
+                .extracting(org.springframework.beans.factory.config.BeanDefinition::getBeanClassName)
+                .containsExactlyInAnyOrderElementsOf(java.util.Arrays.stream(
+                        OpenApiDocsTest.class.getAnnotation(WebMvcTest.class).controllers())
+                        .map(Class::getName).toList());
+    }
+
+    @Test
+    void everyRequestFieldHasADescriptionAndAnExample() throws Exception {
+        JsonNode spec = spec();
+        java.util.Set<String> schemas = new java.util.TreeSet<>();
+        for (Map.Entry<String, JsonNode> path : spec.get("paths").properties()) {
+            for (Map.Entry<String, JsonNode> op : path.getValue().properties()) {
+                collectSchemas(spec, op.getValue().at("/requestBody/content/application~1json"), schemas);
+            }
+        }
+        assertThat(schemas).hasSizeGreaterThanOrEqualTo(20).contains("CreateOrderRequest", "OrderItemRequest");
+        for (String name : schemas) {
+            for (Map.Entry<String, JsonNode> field : spec.at("/components/schemas/" + name + "/properties").properties()) {
+                String description = field.getValue().path("description").asText();
+                assertThat(description).as("description of %s.%s", name, field.getKey()).isNotBlank();
+                boolean needsExample = !"array".equals(field.getValue().path("type").asText())
+                        && !description.contains("會被忽略");
+                if (needsExample) {
+                    assertThat(field.getValue().has("example")).as("example of %s.%s", name, field.getKey()).isTrue();
+                }
+            }
+        }
+    }
+
+    private static void collectSchemas(JsonNode spec, JsonNode node, java.util.Set<String> found) {
+        for (JsonNode ref : node.findValues("$ref")) {
+            String name = ref.asText().substring(ref.asText().lastIndexOf('/') + 1);
+            if (found.add(name)) collectSchemas(spec, spec.at("/components/schemas/" + name), found);
+        }
+    }
+
+    @Test
+    void errorExamplesMatchWhatTheApiReallyAnswers() throws Exception {
+        JsonNode paths = spec().get("paths");
+
+        String real = mockMvc.perform(get("/api/orders")).andExpect(status().isUnauthorized())
+                .andReturn().getResponse().getContentAsString(java.nio.charset.StandardCharsets.UTF_8);
+        assertThat(errorExample(paths, "/~1api~1orders/get", "401")).isEqualTo(objectMapper.readTree(real));
+
+        assertThat(responses(paths, "/~1api~1orders/post")).contains("400", "401", "409", "500").doesNotContain("403", "404");
+        assertThat(responses(paths, "/~1api~1admin~1coupons~1{id}/put")).contains("400", "401", "403", "404", "500");
+        assertThat(responses(paths, "/~1api~1products~1available/get")).doesNotContain("401", "403", "404");
+        assertThat(errorExample(paths, "/~1api~1auth~1login/post", "401").path("message").asText()).isNotBlank();
+        // ECPay wants "1|OK" / "0|..." as plain text, so no JSON error body is promised there
+        assertThat(paths.at("/~1api~1payments~1ecpay~1callback/post/responses").toString()).doesNotContain("未預期");
+    }
+
+    private static JsonNode errorExample(JsonNode paths, String operation, String status) {
+        return paths.at(operation + "/responses/" + status + "/content/application~1json/example");
+    }
+
+    private static java.util.List<String> responses(JsonNode paths, String operation) {
+        return paths.at(operation + "/responses").properties().stream().map(Map.Entry::getKey).toList();
     }
 
     @Test

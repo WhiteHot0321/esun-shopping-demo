@@ -1,9 +1,15 @@
 package com.esun.shop.dto;
 
+import io.swagger.v3.oas.annotations.media.Schema;
+
 public class ApiResponse<T> {
+    @Schema(description = "是否成功", example = "true")
     private boolean success;
+    @Schema(description = "結果說明；失敗時可直接顯示給使用者", example = "success")
     private String message;
+    @Schema(description = "機器可讀的錯誤代碼，多數錯誤為 null")
     private String code;
+    @Schema(description = "回應資料；失敗時為 null")
     private T data;
 
     public ApiResponse() {

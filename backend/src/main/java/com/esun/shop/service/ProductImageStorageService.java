@@ -9,13 +9,19 @@ import org.springframework.web.multipart.MultipartFile;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
+import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.regex.Pattern;
+import java.util.stream.Stream;
 
 @Service
 public class ProductImageStorageService {
@@ -23,6 +29,10 @@ public class ProductImageStorageService {
     private static final Map<String, String> ALLOWED_TYPES = Map.of(
             "image/jpeg", ".jpg", "image/png", ".png", "image/webp", ".webp");
     private static final Set<String> ALLOWED_EXTENSIONS = Set.of(".jpg", ".jpeg", ".png", ".webp");
+    /** Exactly the names storeOne generates; anything else in the directory is not ours to touch. */
+    private static final Pattern STORED_NAME = Pattern.compile(
+            "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\\.(jpg|png|webp)");
+    private static final String URL_PREFIX = "/uploads/products/";
     private final Path root;
 
     public ProductImageStorageService(@Value("${product.images.directory:uploads/products}") String directory) {
@@ -47,6 +57,30 @@ public class ProductImageStorageService {
 
     public void deleteQuietly(StoredImage image) {
         try { Files.deleteIfExists(image.path()); } catch (IOException ignored) { }
+    }
+
+    /** The stored image a file name refers to, or empty when it is not a name this service generates. */
+    public Optional<StoredImage> byFileName(String fileName) {
+        if (fileName == null || !STORED_NAME.matcher(fileName).matches()) return Optional.empty();
+        return Optional.of(new StoredImage(URL_PREFIX + fileName, root.resolve(fileName)));
+    }
+
+    /** Stored images last written before {@code cutoff}. */
+    public List<StoredImage> storedBefore(Instant cutoff) throws IOException {
+        if (!Files.isDirectory(root)) return List.of();
+        List<StoredImage> result = new ArrayList<>();
+        try (Stream<Path> files = Files.list(root)) {
+            for (Path file : (Iterable<Path>) files::iterator) {
+                Optional<StoredImage> image = byFileName(file.getFileName().toString());
+                if (image.isEmpty() || !Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS)) continue;
+                try {
+                    if (Files.getLastModifiedTime(file).toInstant().isBefore(cutoff)) result.add(image.get());
+                } catch (NoSuchFileException ignored) {
+                    // deleted by a seller (or another instance) since the directory was listed
+                }
+            }
+        }
+        return result;
     }
 
     private StoredImage storeOne(MultipartFile file) throws IOException {
@@ -77,7 +111,7 @@ public class ProductImageStorageService {
             try { Files.deleteIfExists(target); } catch (IOException ignored) { }
             throw ex;
         }
-        return new StoredImage("/uploads/products/" + generatedName, target);
+        return new StoredImage(URL_PREFIX + generatedName, target);
     }
 
     private static boolean matchesSignature(MultipartFile file, String contentType) throws IOException {

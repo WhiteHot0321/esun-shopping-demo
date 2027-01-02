@@ -4,6 +4,7 @@ import com.esun.shop.dto.ApiResponse;
 import com.esun.shop.exception.BusinessException;
 import com.esun.shop.model.Member;
 import com.esun.shop.service.MemberAdminService;
+import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.servlet.http.HttpServletRequest;
@@ -59,7 +60,7 @@ public class MemberAdminController {
         return ApiResponse.ok(service.setEnabled(requireAdmin(request), id, true));
     }
 
-    public record ChangeRoleRequest(@NotNull(message = "請指定角色") Member.Role role) { }
+    public record ChangeRoleRequest(@NotNull(message = "請指定角色") @Schema(description = "新的角色", example = "SELLER") Member.Role role) { }
 
     private static String requireAdmin(HttpServletRequest request) {
         if (!(request.getAttribute("authenticatedRole") instanceof Member.Role role) || role != Member.Role.ADMIN) {

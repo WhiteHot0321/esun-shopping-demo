@@ -1,5 +1,6 @@
 package com.esun.shop.controller;
 
+import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import com.esun.shop.dto.ApiResponse;
@@ -69,13 +70,13 @@ public class ShippingAddressController {
     }
 
     public record AddressRequest(
-            @NotBlank(message = "地址標籤不可空白") @Size(max = 50) String label,
-            @NotBlank(message = "收件人不可空白") @Size(max = 100) String receiverName,
+            @NotBlank(message = "地址標籤不可空白") @Size(max = 50) @Schema(description = "地址標籤", example = "住家") String label,
+            @NotBlank(message = "收件人不可空白") @Size(max = 100) @Schema(description = "收件人", example = "王小明") String receiverName,
             @NotBlank(message = "電話不可空白") @Size(max = 30)
-            @Pattern(regexp = "^[0-9+()\\-\\s]+$", message = "電話格式不正確") String phone,
-            @Size(max = 10) @Pattern(regexp = "^[0-9A-Za-z\\-]*$", message = "郵遞區號格式不正確") String postalCode,
-            @NotBlank(message = "地址不可空白") @Size(max = 255) String address,
-            Boolean isDefault) {
+            @Pattern(regexp = "^[0-9+()\\-\\s]+$", message = "電話格式不正確") @Schema(description = "收件人電話", example = "0912-345-678") String phone,
+            @Size(max = 10) @Pattern(regexp = "^[0-9A-Za-z\\-]*$", message = "郵遞區號格式不正確") @Schema(description = "郵遞區號，可省略", example = "100") String postalCode,
+            @NotBlank(message = "地址不可空白") @Size(max = 255) @Schema(description = "完整地址", example = "臺北市中正區範例路 1 號") String address,
+            @Schema(description = "是否設為預設地址", example = "true") Boolean isDefault) {
         ShippingAddressService.AddressInput toInput() {
             return new ShippingAddressService.AddressInput(
                     label.trim(), receiverName.trim(), phone.trim(),

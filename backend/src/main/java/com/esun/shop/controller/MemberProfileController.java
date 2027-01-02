@@ -1,5 +1,6 @@
 package com.esun.shop.controller;
 
+import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import com.esun.shop.dto.ApiResponse;
@@ -65,7 +66,7 @@ public class MemberProfileController {
     }
 
     public record UpdateProfileRequest(
-            @Size(max = 100, message = "顯示名稱不可超過 100 個字") String displayName,
+            @Size(max = 100, message = "顯示名稱不可超過 100 個字") @Schema(description = "顯示名稱，最多 100 字；空白代表清除", example = "小明") String displayName,
             @Size(max = 30, message = "電話不可超過 30 個字")
-            @Pattern(regexp = "^[0-9+()\\-\\s]*$", message = "電話格式不正確") String phone) {}
+            @Pattern(regexp = "^[0-9+()\\-\\s]*$", message = "電話格式不正確") @Schema(description = "電話，只接受數字、+、-、括號與空白", example = "0912-345-678") String phone) {}
 }

@@ -142,6 +142,8 @@ class RbacMatrixIntegrationTest extends AbstractMySqlIntegrationTest {
                 seller("POST", "/api/seller/products/bulk", "{\"productIds\":[\"" + MISSING + "\"],\"action\":\"DELETE\"}", 403),
                 seller("POST", "/api/admin/products/{productId}/images", MULTIPART, 404),
                 seller("POST", "/api/seller/products/{productId}/images", MULTIPART, 404),
+                seller("DELETE", "/api/admin/products/{productId}/images/{fileName}", null, 404),
+                seller("DELETE", "/api/seller/products/{productId}/images/{fileName}", null, 404),
                 seller("GET", "/api/seller/orders", null, 200),
                 seller("GET", "/api/admin/orders", null, 200),
                 seller("GET", "/api/seller/orders/{orderId}", null, 404),
