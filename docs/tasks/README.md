@@ -121,3 +121,4 @@
 | [109-demo-nextday-ollama-report.md](109-demo-nextday-ollama-report.md) | 109 — 真的跨午夜再 demo，以及接上 Ollama 的 AI 客服（都可行；發現客服庫存過期、新增地址死鎖兩個缺陷） |
 | [110-support-live-stock.md](110-support-live-stock.md) | 110 — AI 客服改用資料庫目前的價格與庫存（修正 109 的缺陷 1） |
 | [111-address-deadlock.md](111-address-deadlock.md) | 111 — 多個新會員同時新增第一筆收件地址不再死鎖（109 的缺陷 2） |
+| [112-docs-sync.md](112-docs-sync.md) | 112 — 文件與現況同步（架構圖、CLAUDE.md、project-state），刪除沒有使用的元件 |

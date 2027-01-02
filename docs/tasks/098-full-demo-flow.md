@@ -178,7 +178,7 @@ docker compose -p esun-demo-show -f docker-compose.demo.yml down -v
 - **誰／操作**：講者。開 README 的架構圖（[architecture.svg](../architecture.svg)）與商城首頁。
 - **觀眾看到**：三層架構與商品列表。
 - **說**：「功能你們都看過，今天看的是同時搶購、重複送出、付款失敗時，資料還對不對。」
-- **注意**：架構圖有兩處過時，不要照著唸。圖上寫「Spring Boot 3.x」，實際是 4.1；「後端 112 · 前端 28 組測試」是舊數字，現在多很多。圖中的 Redis 與 Ollama 不在 demo 堆疊裡。
+- **注意**：圖中的 Redis 與 Ollama 不在 demo 堆疊裡。
 - **工程重點**：Vue 透過 REST 與 JWT 呼叫 Spring Boot，MySQL 是庫存與金額的最終依據。依據：[README 設計決策](../../README.md#設計決策)。
 
 ### 步驟 1：賣家上架商品（短，1.5 分鐘）
