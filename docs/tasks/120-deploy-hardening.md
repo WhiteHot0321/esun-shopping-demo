@@ -53,7 +53,7 @@ Flyway 的輸出可能引用資料列內容（例如 `Duplicate entry '…'`）�
 
 | 檢查 | 結果 |
 |---|---|
-| stub 測試，新腳本（WSL Ubuntu） | 144 通過、0 失敗 |
+| stub 測試，新腳本（WSL Ubuntu） | 148 通過、0 失敗 |
 | 同一套測試跑舊的 `deploy-vm.sh` | 125 通過、**15 失敗**（都在 M1、L5 的案例；第一版 140 項時量測） |
 | M2，Ubuntu 22.04 與 24.04 容器、真的 `sshd -T`、放入 `50-cloud-init.conf`（`PasswordAuthentication yes`） | 舊片段跑完仍是 `passwordauthentication yes`；新片段為 `no`，重跑結果相同 |
 | M2 的失敗路徑 | 有更早的 drop-in 時 exit 1；設定無效時 exit 1 並移除自己的檔案。`systemctl` 是 stub |
@@ -63,10 +63,42 @@ Flyway 的輸出可能引用資料列內容（例如 `Duplicate entry '…'`）�
 
 ### 獨立審查（Codex）
 
-第 1 輪 FAIL：沒有 P1，一個 P2。exit 14 之後手動 `rollback` 會依舊紀錄退到 `PREVIOUS`，多退一版。修正：`rollback` 先比對執行中的 backend 映像，和紀錄不同就回到 `CURRENT`。新增 4 項測試，第一版腳本會失敗 5 項（含連帶影響）。兩個 P3 指出 stub 測試不能證明真實 Compose 與 sshd 的行為，由階段 1 的 VM 演練補上。
+第 1 輪 FAIL：沒有 P1，一個 P2。exit 14 之後手動 `rollback` 會依舊紀錄退到 `PREVIOUS`，多退一版。修正：`rollback` 先比對執行中的 backend 映像，和紀錄不同就回到 `CURRENT`。新增 4 項測試，第一版腳本會失敗 5 項（含連帶影響）。兩個 P3 指出 stub 測試不能證明真實 Compose 與 sshd 的行為，由下面的 VM 演練補上。
+
+第 2 輪（只看上述修正）PASS。第 3 輪（只看 VM 演練後的修正）PASS。留下的 P3，依規則不追著修：
+
+- exit 14 之後連續兩次 rollback、backend 容器不存在、exit 11 之後 rollback，沒有直接測試。
+- `migrate.log` 如果事先以較寬的權限存在，追加寫入不會收緊它（腳本自己建立時是 600）。
+
+### Hyper-V VM 演練（2027-01-02）
+
+環境：`esun-vm`，Ubuntu 22.04，演練時給 4 GB 記憶體，`tls internal`，未載入 AI 模型。先建 checkpoint，再寫入 3 筆測試會員。中斷時間由 VM 內每秒一次的 HTTPS 請求量得。
+
+| 演練 | 結果 |
+|---|---|
+| 從 `53df1a3` 升級到 `d363f91` | exit 0；V2 到 V5 套用成功，3 筆會員都在；中斷約 17 秒 |
+| 新 backend 啟動後切斷它的對外網路 | 180 秒 gate 失敗後 **exit 10**，自動回到 `d363f91`，狀態檔不變；回滾沒有重跑 migration；中斷約 3 分 7 秒 |
+| 壞 migration（先加欄位再失敗），連續部署兩次 | 兩次都是 **exit 13**；沒有容器被替換，探測全部 200 |
+| 依上面的步驟 repair，再部署 | exit 0，V1 到 V5 完整，會員都在 |
+| 手動 `rollback` | 從 `3bcfafd` 回到 `d363f91`，exit 0；中斷約 7 秒 |
+| 備份還原 | `mysql-backup.sh drill` 比對一致；失敗部署前的備份還原到另一個資料庫，3 筆會員與 V1 到 V5 都在 |
+| 從外部連線 | 只開 22、80、443；`root` 與 `vmadmin` 只接受金鑰 |
+
+演練找到並已修正：
+
+- 重試會清空 `migrate.log`，原始錯誤就不見了。改為追加。
+- 重新部署同一個 commit 會讓它成為自己的 `PREVIOUS`，之後 `rollback` 等於沒退版。改為保留真正的前一版。VM 的狀態檔已被舊版腳本洗掉，演練前手動補回 `d363f91`。
+- 「之後每一次部署都會被擋」說得太滿：不含該 migration 的 commit 仍可部署，但改了一半的 schema 會留著。
+
+演練找到、**沒有修**：
+
+- VM 關機超過 `tls internal` 憑證的效期（12 小時）後再開機，Caddy 卡在續期重試，HTTPS 不通；重啟 caddy 容器後恢復。公開網域走 Let's Encrypt，是否會發生未驗證。
+- 系統磁碟只分配 18.5 GB，Ollama 映像就佔 8.4 GB，演練後只剩約 0.6 GB。為了騰空間刪了 VM 上兩版用不到的舊映像。腳本沒有檢查磁碟空間，也不清舊映像。
 
 ## 未驗證
 
+- `vm-bootstrap.sh` 沒有在 `esun-vm` 上執行（需要 `vmadmin` 的 sudo 密碼）；SSH 強化的證據來自 Ubuntu 22.04／24.04 容器。
+- VM 上執行的是本分支 `deploy-vm.sh` 的複本；VM 的 checkout（`3bcfafd`）仍是舊腳本，合併並部署後才會換新。
 - 真實雲端主機、Let's Encrypt、從 Actions 連入（階段 2 之後）。
 - M4 的修正尚未在 GitHub 上以「等核准中再 push」實測，需要 owner 暫時設定 `DEPLOY_ENABLED=true`。
 - L3 沒有對應的自動測試（測試環境只有 `C` 系列 locale）。

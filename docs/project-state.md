@@ -3,6 +3,10 @@
 Updated: 2026-12-31 (PRs #66 to #73, tasks 105 to 111, merged into advanced-v2; advanced-v2 @ `5f14e07`, CI green, no open PR); 2026-12-29 (tasks 105 to 107; ECPay stage payment test closed by the owner); 2026-12-24 (PRs #61, #62 and #59 merged into advanced-v2; advanced-v2 @ `e81a5e2`); 2026-12-23 (PRs #54, #48, #50, #51 and #52 merged into advanced-v2; advanced-v2 @ `e18495f`); 2026-12-21 (task 097 merged as PR #53, merge commit `ea25a27`; the `advanced-v2` run on it, 50821033630, succeeded); 2026-12-13 (PR #47 merged as `294546f` on 2026-12-08; advanced-v2 was `c573ae2` before this update; no open PR); 2026-12-07 (PR #42 task 092 timezone, PR #43 Trivy 12-28, PR #38 RAG R2, PR #45 and PR #46 support follow-ups all merged; advanced-v2 @ `31327c8`; no open PR at this time); 2026-12-05 (task 088 Spring Boot 4 branch merged with advanced-v2 f678fe6, PR #28 merged into advanced-v2 as 63be75e on 2026-12-05); 2026-11-16 (Phase 3.3 closeout PRs #17-#24 merged into advanced-v2; Phase 3.3 still not complete); Phase 4.#3 M0 merged via PR #14
 Baseline: advanced-v2 @ 5f14e07 (merge of PR #73, 2026-12-31)
 
+## Deployment hardening and VM drill (task 120) — 2027-01-02 (branch `feature/120-deploy-hardening`, PR #79, not merged)
+
+Migrations run before any container is replaced (a failed one exits 13 and the site stays up), SSH hardening is checked against the values sshd really uses, and a deploy waiting for approval no longer blocks CI. Drilled on the Hyper-V VM: upgrade `53df1a3` to `3bcfafd` with data kept, automatic rollback (exit 10), failed migration and repair, manual rollback, backup restore. Codex review: PASS in round 3. Not done: a real cloud host, Let's Encrypt, a deploy from Actions. Details: `docs/tasks/120-deploy-hardening.md`.
+
 ## Demo tests finished and two defects fixed (tasks 108 to 111) — 2026-12-31 (all merged)
 
 - **108** (PR #69 `a5e3810`; corrections in PR #71 `472ccfc`; docs only): the full and short demo versions run end to end, also a second time without a reset. The corrections fix three wrong statements that a Codex review found after the merge.
